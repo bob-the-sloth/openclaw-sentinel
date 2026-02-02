@@ -2,6 +2,7 @@ import { motion } from 'framer-motion';
 import { Activity, Zap, Clock, Wifi, WifiOff } from 'lucide-react';
 import { AnimatedCounter } from '@/components/motion/AnimatedCounter';
 import { StatusIndicator } from '@/components/motion/StatusIndicator';
+import { ThemeToggle } from '@/components/ThemeToggle';
 import type { SystemStatus } from '@/types/openclaw';
 import { useEffect, useState } from 'react';
 
@@ -87,6 +88,10 @@ export function MetricsHeader({ systemStatus }: MetricsHeaderProps) {
               {formatDate(currentTime)}
             </span>
           </div>
+          
+          <div className="h-8 w-px bg-border" />
+          
+          <ThemeToggle />
           
           <div className="h-8 w-px bg-border" />
           
