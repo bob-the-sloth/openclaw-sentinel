@@ -1,60 +1,74 @@
 
 
-# Delete Tasks from Kanban Board
+# Undo Delete Task with Toast Notification
 
-Add a delete button that appears on hover for each task card, allowing users to quickly remove tasks from the Kanban board.
+Add the ability to undo task deletion via a toast notification, ensuring that if undone quickly, the activity feed is not affected.
 
 ---
 
 ## Overview
 
-Each task card will display a subtle trash/delete icon button in the top-right corner when hovered. Clicking the button will remove the task from the board with a smooth exit animation. A confirmation is not required for quick deletion flow, but the action will be logged to the activity feed.
+When a user deletes a task, instead of immediately removing it permanently, the system will:
+1. Remove the task from the visible list (appears deleted)
+2. Show a toast notification with "Undo" button
+3. If user clicks Undo quickly, restore the task without logging any activity
+4. If the toast times out, the deletion becomes permanent and the activity is logged
+
+This "soft delete" approach ensures a clean undo experience without polluting the activity feed.
 
 ---
 
-## User Experience
+## Technical Approach
 
-### Interaction Flow
+### Strategy: Delayed Activity Logging
 
-1. User hovers over a task card
-2. A delete button (X or trash icon) fades in at the top-right corner
-3. Clicking the button immediately removes the task
-4. Task fades out with a brief animation
-5. Activity feed shows "Task deleted" event
+Rather than logging the deletion immediately and then logging a "restored" event on undo (which clutters the feed), we delay logging the deletion until the undo window closes:
 
-### Visual Design
-
-- **Button Position**: Top-right corner, overlapping the card edge slightly
-- **Icon**: X icon (simple and clear) or Trash2 icon
-- **Style**: Small, circular button with destructive hover state
-- **Animation**: Fade in on card hover, scale on button hover
+1. **Delete**: Remove task from array, store in pending deletion state
+2. **Show Toast**: Display toast with 5-second undo window
+3. **Undo Path**: Restore task from pending state, clear pending, dismiss toast - no activity logged
+4. **Timeout Path**: After toast closes without undo, log the deletion activity
 
 ---
 
-## Technical Implementation
+## Implementation Details
 
-### 1. Add `deleteTask` Function to Data Hook
+### 1. Add Pending Deletion State to Hook
 
-Create a new function in `useOpenClawData.ts`:
+Track pending deletions in the hook state:
 
 ```text
-const deleteTask = useCallback((taskId: string) => {
+interface PendingDeletion {
+  task: Task;
+  timeoutId: ReturnType<typeof setTimeout>;
+}
+
+// Add to state
+pendingDeletions: Map<string, PendingDeletion>
+```
+
+### 2. Modify `deleteTask` to Support Undo
+
+The `deleteTask` function will:
+- Remove task from tasks array immediately
+- Store task in pending deletions
+- Return the task data for the toast to use
+- NOT log activity yet
+
+```text
+const deleteTask = useCallback((taskId: string): Task | null => {
+  let deletedTask: Task | null = null;
+  
   setState(prev => {
     const task = prev.tasks.find(t => t.id === taskId);
     if (!task) return prev;
-
-    const newActivity: ActivityEvent = {
-      id: `activity-${Date.now()}`,
-      type: 'task_updated',
-      title: 'Task deleted',
-      description: `"${task.title}" was removed`,
-      timestamp: new Date(),
-    };
-
+    
+    deletedTask = task;
+    
+    // Remove from tasks but DON'T log activity yet
     return {
       ...prev,
       tasks: prev.tasks.filter(t => t.id !== taskId),
-      activities: [newActivity, ...prev.activities].slice(0, 50),
       systemStatus: {
         ...prev.systemStatus,
         tasksInQueue: prev.tasks.filter(t => 
@@ -63,69 +77,96 @@ const deleteTask = useCallback((taskId: string) => {
       },
     };
   });
-}, []);
+  
+  return deletedTask;
+});
 ```
 
-### 2. Update TaskCard Component
+### 3. Add `restoreTask` Function
 
-Add a delete button that appears on hover:
+New function to restore a deleted task:
 
 ```text
-// Add to TaskCard props
-onDelete?: (taskId: string) => void;
-
-// Add button in top-right corner (inside the card)
-{onDelete && (
-  <button
-    onClick={(e) => {
-      e.stopPropagation(); // Prevent drag activation
-      onDelete(task.id);
-    }}
-    className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 
-               p-1 rounded-full bg-destructive/10 hover:bg-destructive/20 
-               text-destructive transition-all duration-200"
-  >
-    <X className="h-3.5 w-3.5" />
-  </button>
-)}
+const restoreTask = useCallback((task: Task) => {
+  setState(prev => ({
+    ...prev,
+    tasks: [...prev.tasks, task],
+    systemStatus: {
+      ...prev.systemStatus,
+      tasksInQueue: prev.tasks.filter(t => t.status !== 'DONE').length + 
+        (task.status !== 'DONE' ? 1 : 0),
+    },
+  }));
+});
 ```
 
-Key considerations:
-- Use `e.stopPropagation()` to prevent the click from triggering drag
-- Only render when `onDelete` is provided (not in DragOverlay)
-- Position absolute in top-right corner
-- Fade in/out with opacity transition
+### 4. Add `confirmTaskDeletion` Function
 
-### 3. Update SortableTaskCard Component
-
-Pass the `onDelete` prop through to TaskCard:
+Called when the undo window closes to log the activity:
 
 ```text
-interface SortableTaskCardProps {
-  task: Task;
-  agent?: Agent;
-  onDelete?: (taskId: string) => void;
+const confirmTaskDeletion = useCallback((task: Task) => {
+  setState(prev => ({
+    ...prev,
+    activities: [{
+      id: `activity-${Date.now()}`,
+      type: 'task_updated',
+      title: 'Task deleted',
+      description: `"${task.title}" was removed`,
+      timestamp: new Date(),
+    }, ...prev.activities].slice(0, 50),
+  }));
+});
+```
+
+### 5. Update Delete Handler in Dashboard
+
+Coordinate the delete flow with toast:
+
+```text
+const handleDeleteTask = useCallback((taskId: string) => {
+  const deletedTask = deleteTask(taskId);
+  if (!deletedTask) return;
+  
+  toast({
+    title: "Task deleted",
+    description: `"${deletedTask.title}" was removed`,
+    action: (
+      <ToastAction altText="Undo" onClick={() => {
+        restoreTask(deletedTask);
+      }}>
+        Undo
+      </ToastAction>
+    ),
+    onOpenChange: (open) => {
+      // When toast closes (not by undo), confirm deletion
+      if (!open) {
+        confirmTaskDeletion(deletedTask);
+      }
+    },
+  });
+});
+```
+
+### 6. Handle Undo Click vs Toast Dismiss
+
+The toast's `onOpenChange` fires when the toast closes. We need to track whether the undo was clicked:
+
+```text
+// Use a ref or flag to track if undo was clicked
+let undoClicked = false;
+
+action: (
+  <ToastAction onClick={() => {
+    undoClicked = true;
+    restoreTask(deletedTask);
+  }}>Undo</ToastAction>
+),
+onOpenChange: (open) => {
+  if (!open && !undoClicked) {
+    confirmTaskDeletion(deletedTask);
+  }
 }
-
-// Pass to TaskCard
-<TaskCard 
-  task={task} 
-  agent={agent} 
-  isDragging={isDragging}
-  onDelete={onDelete}
-/>
-```
-
-### 4. Wire Props Through Component Tree
-
-Update the prop flow:
-
-```text
-Dashboard
-  └─ MissionQueue (onDeleteTask prop)
-       └─ KanbanColumn (onDeleteTask prop)
-            └─ SortableTaskCard (onDelete prop)
-                 └─ TaskCard (onDelete prop)
 ```
 
 ---
@@ -136,65 +177,69 @@ Dashboard
 
 | File | Changes |
 |------|---------|
-| `src/hooks/useOpenClawData.ts` | Add `deleteTask` function |
-| `src/components/dashboard/TaskCard.tsx` | Add delete button with hover visibility |
-| `src/components/dashboard/SortableTaskCard.tsx` | Accept and pass `onDelete` prop |
-| `src/components/dashboard/KanbanColumn.tsx` | Accept and pass `onDeleteTask` prop |
-| `src/components/dashboard/MissionQueue.tsx` | Accept and pass `onDeleteTask` prop |
-| `src/components/dashboard/Dashboard.tsx` | Pass `deleteTask` to MissionQueue |
+| `src/hooks/useOpenClawData.ts` | Modify `deleteTask` to return task, add `restoreTask` and `confirmTaskDeletion` functions |
+| `src/components/dashboard/Dashboard.tsx` | Create `handleDeleteTask` wrapper that shows toast with undo, pass to MissionQueue |
 
 ---
 
-## Preventing Drag Conflicts
+## Toast Configuration
 
-The delete button must not interfere with drag-and-drop:
+Using the existing shadcn toast system:
 
-1. **`stopPropagation()`**: Prevents click from bubbling to drag listeners
-2. **Pointer events**: Button has full pointer events while card is draggable
-3. **Not in overlay**: Delete button is hidden in DragOverlay (isOverlay prop)
-
----
-
-## Animation Details
-
-### Delete Button
-
-- **Enter**: `opacity-0 → opacity-100` over 150ms on group hover
-- **Hover**: Scale up slightly, darker background
-
-### Card Exit (optional enhancement)
-
-Using framer-motion's AnimatePresence if desired:
-- **Exit**: `opacity: 0, scale: 0.95, height: 0` over 200ms
-
-For simplicity, initial implementation will use instant removal. Exit animation can be added as a future enhancement.
+- **Duration**: ~5 seconds (adjustable via toast hook)
+- **Position**: Bottom-right (default)
+- **Action Button**: "Undo" button using `ToastAction` component
+- **Styling**: Default variant (not destructive) for recoverable action
 
 ---
 
-## Activity Feed Integration
+## Edge Cases
 
-When a task is deleted, log an activity event:
+### Multiple Quick Deletions
 
-```text
-{
-  type: 'task_updated',
-  title: 'Task deleted',
-  description: '"Task title" was removed',
-  timestamp: new Date()
-}
-```
+If user deletes multiple tasks rapidly:
+- Each deletion triggers its own toast
+- Each toast has independent undo functionality
+- The toast stack handles display (shadcn limits to 1 toast by default, newest replaces)
+- Consider increasing `TOAST_LIMIT` if needed for this feature
 
-Note: Using `task_updated` type since there's no dedicated `task_deleted` type in the current ActivityType union.
+### Task Already Restored
+
+If somehow restore is called twice:
+- Check if task already exists before adding
+- Prevent duplicate entries
+
+---
+
+## User Experience
+
+### Flow A: User Undoes Deletion
+1. User clicks delete button on task card
+2. Task disappears from board
+3. Toast appears: "Task deleted - [task title]" with Undo button
+4. User clicks Undo within 5 seconds
+5. Task reappears in its original column
+6. Toast dismisses
+7. Activity feed shows nothing (clean undo)
+
+### Flow B: User Does Not Undo
+1. User clicks delete button on task card  
+2. Task disappears from board
+3. Toast appears with Undo button
+4. Toast auto-dismisses after 5 seconds
+5. "Task deleted" activity event is logged to feed
+6. Deletion is permanent
 
 ---
 
 ## Implementation Steps
 
-1. Add `deleteTask` function to `useOpenClawData` hook
-2. Update `TaskCard` with delete button and `onDelete` prop
-3. Update `SortableTaskCard` to pass `onDelete` prop
-4. Update `KanbanColumn` to accept and pass `onDeleteTask`
-5. Update `MissionQueue` to accept and pass `onDeleteTask`
-6. Wire `deleteTask` from Dashboard to MissionQueue
-7. Test that delete works without triggering drag
+1. Add `restoreTask` function to `useOpenClawData` hook
+2. Add `confirmTaskDeletion` function to hook  
+3. Modify `deleteTask` to return the deleted task and skip activity logging
+4. Update Dashboard to create `handleDeleteTask` wrapper with toast logic
+5. Import toast and ToastAction in Dashboard
+6. Pass `handleDeleteTask` instead of `deleteTask` to MissionQueue
+7. Test undo works without activity logging
+8. Test non-undo path logs activity after timeout
 
