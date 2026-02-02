@@ -1,0 +1,233 @@
+import { motion, AnimatePresence } from 'framer-motion';
+import { Search, Zap, Check, X, ChevronRight, Settings } from 'lucide-react';
+import { useState } from 'react';
+import { StaggerContainer, StaggerItem } from '@/components/motion/AnimatedContainers';
+import { Input } from '@/components/ui/input';
+import { Switch } from '@/components/ui/switch';
+import { Badge } from '@/components/ui/badge';
+import type { Skill, SkillCategory } from '@/types/openclaw';
+import { cn } from '@/lib/utils';
+
+interface SkillsPanelProps {
+  skills: Skill[];
+  onToggleSkill: (skillId: string) => void;
+}
+
+const categoryLabels: Record<SkillCategory, string> = {
+  llm: 'Language Models',
+  search: 'Search',
+  code: 'Code',
+  browser: 'Browser',
+  communication: 'Communication',
+  storage: 'Storage',
+  utility: 'Utility',
+};
+
+const categoryColors: Record<SkillCategory, string> = {
+  llm: 'bg-role-lead/10 text-role-lead',
+  search: 'bg-accent/10 text-accent',
+  code: 'bg-status-working/10 text-status-working',
+  browser: 'bg-role-specialist/10 text-role-specialist',
+  communication: 'bg-role-integrator/10 text-role-integrator',
+  storage: 'bg-secondary text-secondary-foreground',
+  utility: 'bg-muted text-muted-foreground',
+};
+
+export function SkillsPanel({ skills, onToggleSkill }: SkillsPanelProps) {
+  const [search, setSearch] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState<SkillCategory | 'all'>('all');
+
+  const filteredSkills = skills.filter(skill => {
+    const matchesSearch = skill.name.toLowerCase().includes(search.toLowerCase()) ||
+      skill.description.toLowerCase().includes(search.toLowerCase());
+    const matchesCategory = selectedCategory === 'all' || skill.category === selectedCategory;
+    return matchesSearch && matchesCategory;
+  });
+
+  const categories = ['all', ...Object.keys(categoryLabels)] as (SkillCategory | 'all')[];
+  const enabledCount = skills.filter(s => s.enabled).length;
+
+  return (
+    <motion.div
+      className="flex flex-col h-full bg-card border-l border-border"
+      initial={{ x: 20, opacity: 0 }}
+      animate={{ x: 0, opacity: 1 }}
+      transition={{ duration: 0.4 }}
+    >
+      {/* Header */}
+      <div className="p-4 border-b border-border">
+        <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center gap-2">
+            <Zap className="h-5 w-5 text-accent" />
+            <h2 className="font-semibold">Skills</h2>
+          </div>
+          <Badge variant="secondary">
+            {enabledCount}/{skills.length} active
+          </Badge>
+        </div>
+
+        {/* Search */}
+        <div className="relative">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+          <Input
+            placeholder="Search skills..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="pl-9 h-9"
+          />
+        </div>
+      </div>
+
+      {/* Category Filter */}
+      <div className="flex gap-1 p-3 overflow-x-auto scrollbar-hide border-b border-border">
+        {categories.map((cat) => (
+          <motion.button
+            key={cat}
+            onClick={() => setSelectedCategory(cat)}
+            className={cn(
+              'shrink-0 px-3 py-1.5 rounded-full text-xs font-medium transition-colors',
+              selectedCategory === cat
+                ? 'bg-primary text-primary-foreground'
+                : 'bg-secondary text-secondary-foreground hover:bg-secondary/80'
+            )}
+            whileHover={{ scale: 1.02 }}
+            whileTap={{ scale: 0.98 }}
+          >
+            {cat === 'all' ? 'All' : categoryLabels[cat]}
+          </motion.button>
+        ))}
+      </div>
+
+      {/* Skills Grid */}
+      <div className="flex-1 overflow-y-auto p-3">
+        <StaggerContainer className="grid grid-cols-1 gap-2" staggerDelay={0.03}>
+          <AnimatePresence mode="popLayout">
+            {filteredSkills.map((skill) => (
+              <StaggerItem key={skill.id}>
+                <SkillCard skill={skill} onToggle={() => onToggleSkill(skill.id)} />
+              </StaggerItem>
+            ))}
+          </AnimatePresence>
+        </StaggerContainer>
+
+        {filteredSkills.length === 0 && (
+          <motion.div
+            className="flex flex-col items-center justify-center h-32 text-muted-foreground"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+          >
+            <Search className="h-8 w-8 mb-2 opacity-50" />
+            <span className="text-sm">No skills found</span>
+          </motion.div>
+        )}
+      </div>
+    </motion.div>
+  );
+}
+
+interface SkillCardProps {
+  skill: Skill;
+  onToggle: () => void;
+}
+
+function SkillCard({ skill, onToggle }: SkillCardProps) {
+  const [expanded, setExpanded] = useState(false);
+  const allRequirementsMet = skill.requirements.every(r => r.installed);
+
+  return (
+    <motion.div
+      className={cn(
+        'rounded-lg border border-border/50 overflow-hidden transition-colors',
+        skill.enabled ? 'bg-card' : 'bg-secondary/30',
+        !allRequirementsMet && 'opacity-75'
+      )}
+      layout
+    >
+      {/* Main Row */}
+      <div className="flex items-center gap-3 p-3">
+        {/* Icon */}
+        <motion.span
+          className="text-2xl"
+          animate={{ scale: skill.enabled ? 1 : 0.9 }}
+          transition={{ type: 'spring', stiffness: 400 }}
+        >
+          {skill.icon}
+        </motion.span>
+
+        {/* Info */}
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2">
+            <span className="font-medium text-sm">{skill.name}</span>
+            <Badge className={cn('text-[10px] px-1.5', categoryColors[skill.category])}>
+              {categoryLabels[skill.category]}
+            </Badge>
+          </div>
+          <p className="text-xs text-muted-foreground truncate">
+            {skill.description}
+          </p>
+        </div>
+
+        {/* Toggle */}
+        <div className="flex items-center gap-2">
+          <motion.button
+            onClick={() => setExpanded(!expanded)}
+            className="p-1 hover:bg-secondary rounded"
+            whileHover={{ scale: 1.1 }}
+            whileTap={{ scale: 0.95 }}
+          >
+            <motion.div animate={{ rotate: expanded ? 90 : 0 }}>
+              <ChevronRight className="h-4 w-4 text-muted-foreground" />
+            </motion.div>
+          </motion.button>
+          <Switch
+            checked={skill.enabled}
+            onCheckedChange={onToggle}
+            disabled={!allRequirementsMet}
+          />
+        </div>
+      </div>
+
+      {/* Expanded Details */}
+      <AnimatePresence>
+        {expanded && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            className="overflow-hidden"
+          >
+            <div className="px-3 pb-3 pt-1 border-t border-border/50">
+              <p className="text-xs text-muted-foreground mb-2">
+                v{skill.version} • by {skill.author}
+              </p>
+              
+              {/* Requirements */}
+              <div className="space-y-1">
+                <span className="text-xs font-medium flex items-center gap-1">
+                  <Settings className="h-3 w-3" />
+                  Requirements
+                </span>
+                {skill.requirements.map((req, i) => (
+                  <div key={i} className="flex items-center gap-2 text-xs">
+                    {req.installed ? (
+                      <Check className="h-3 w-3 text-status-working" />
+                    ) : (
+                      <X className="h-3 w-3 text-destructive" />
+                    )}
+                    <span className={req.installed ? '' : 'text-destructive'}>
+                      {req.name}
+                    </span>
+                    <Badge variant="outline" className="text-[10px] px-1">
+                      {req.type}
+                    </Badge>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </motion.div>
+  );
+}
