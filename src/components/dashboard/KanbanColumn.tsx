@@ -3,6 +3,7 @@ import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { motion } from 'framer-motion';
 import { Badge } from '@/components/ui/badge';
 import { SortableTaskCard } from './SortableTaskCard';
+import { QuickAddTask } from './QuickAddTask';
 import type { Task, Agent, TaskStatus } from '@/types/openclaw';
 import { cn } from '@/lib/utils';
 
@@ -12,9 +13,10 @@ interface KanbanColumnProps {
   colorClass: string;
   tasks: Task[];
   agents: Agent[];
+  onAddTask: (title: string, status: TaskStatus) => void;
 }
 
-export function KanbanColumn({ status, label, colorClass, tasks, agents }: KanbanColumnProps) {
+export function KanbanColumn({ status, label, colorClass, tasks, agents, onAddTask }: KanbanColumnProps) {
   const { setNodeRef, isOver } = useDroppable({ id: status });
   const taskIds = tasks.map(t => t.id);
   
@@ -64,6 +66,9 @@ export function KanbanColumn({ status, label, colorClass, tasks, agents }: Kanba
             {isOver ? 'Drop here' : 'No tasks'}
           </motion.div>
         )}
+
+        {/* Quick add task input */}
+        <QuickAddTask status={status} onAddTask={onAddTask} />
       </div>
     </motion.div>
   );
