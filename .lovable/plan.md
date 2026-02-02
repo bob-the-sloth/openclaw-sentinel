@@ -1,270 +1,245 @@
 
 
-# Add Comprehensive Agent Details View
+# Navigate to Task from Agent Details
 
-Enhance the Agent Detail page to display all relevant information about an agent, including assigned tasks, skills breakdown, agent-specific activity history, and detailed statistics.
+Add the ability to click on a task in the agent's task list to navigate to the main dashboard and highlight that specific task in the Kanban board.
 
 ---
 
 ## Overview
 
-The current Agent Detail page shows Soul, Memory, and Sessions tabs. This enhancement adds an **Overview** tab as the default view that consolidates all key agent information in one place, plus improves the existing tabs with additional context.
+When viewing an agent's details, clicking on a task in the "Assigned Tasks" panel will:
+1. Navigate back to the main dashboard (Mission Queue)
+2. Scroll the highlighted task into view
+3. Apply a temporary visual highlight effect to make it easy to find
 
 ---
 
-## New Features
+## Technical Approach
 
-### 1. New "Overview" Tab (Default)
+### Strategy: URL-based Task Highlighting
 
-A comprehensive dashboard-style view showing all key agent information at a glance:
+Use URL query parameters to pass the task ID, allowing the highlight to work even on page refresh:
 
 ```text
-+--------------------------------------------------+
-|  Stats Cards Row                                  |
-|  [Created]  [Last Active]  [Total Sessions]  [Uptime] |
-+--------------------------------------------------+
-|                                                  |
-|  +-------------------+  +-------------------+    |
-|  | Assigned Tasks    |  | Agent Skills      |    |
-|  | - Task 1 (status) |  | - Skill 1 (icon)  |    |
-|  | - Task 2 (status) |  | - Skill 2 (icon)  |    |
-|  | + View all        |  | - Skill 3 (icon)  |    |
-|  +-------------------+  +-------------------+    |
-|                                                  |
-|  +-------------------------------------------+  |
-|  | Recent Activity                            |  |
-|  | - Activity 1 (time ago)                    |  |
-|  | - Activity 2 (time ago)                    |  |
-|  +-------------------------------------------+  |
-+--------------------------------------------------+
+/dashboard → / (with query param ?highlightTask=task-123)
 ```
 
-### 2. Assigned Tasks Panel
-
-Shows tasks currently assigned to this agent:
-- Task title with status badge
-- Priority indicator
-- Link to view task details
-- Empty state if no tasks assigned
-
-### 3. Agent Skills Display
-
-Shows the skills this agent has access to:
-- Skill name with icon/emoji
-- Enabled/disabled status
-- Category badge
-- Links to skill requirements
-
-### 4. Agent Activity Feed
-
-Filtered activity showing only events related to this agent:
-- Session starts/ends
-- Task completions
-- Status changes
-- Decisions made
-
-### 5. Enhanced Statistics
-
-Detailed stats cards showing:
-- Created date (formatted)
-- Last active (relative time)
-- Total sessions (from session data)
-- Workspace path
-- Total tokens used (formatted)
+The MissionQueue will read this parameter and:
+1. Scroll the task card into view
+2. Apply a pulse/glow animation
+3. Clear the highlight after a few seconds or clear the URL param
 
 ---
 
 ## Implementation Details
 
-### New Component: `AgentOverview.tsx`
+### 1. Update AgentTasks Component
 
-Main overview component combining all sections:
+Make task items clickable with navigation:
 
 ```text
-src/components/agent/AgentOverview.tsx
+// Add useNavigate hook
+import { useNavigate } from 'react-router-dom';
 
-Props:
-- agent: Agent
-- tasks: Task[]
-- skills: Skill[]
-- activities: ActivityEvent[]
+// In AgentTasks component
+const navigate = useNavigate();
 
-Sections:
-1. Stats row with animated counters
-2. Two-column layout for tasks and skills
-3. Recent activity list (last 10 agent-specific events)
+const handleTaskClick = (taskId: string) => {
+  navigate(`/?highlightTask=${taskId}`);
+};
+
+// Update the motion.div to be clickable
+<motion.div
+  ...
+  onClick={() => handleTaskClick(task.id)}
+  className="... cursor-pointer"
+>
 ```
 
-### New Component: `AgentTasks.tsx`
+### 2. Read Query Parameter in Dashboard
 
-Displays tasks assigned to the agent:
+Extract the highlight task ID from URL:
 
 ```text
-src/components/agent/AgentTasks.tsx
+// In Dashboard.tsx
+import { useSearchParams } from 'react-router-dom';
 
-Props:
-- tasks: Task[]
-- agentId: string
+const [searchParams, setSearchParams] = useSearchParams();
+const highlightTaskId = searchParams.get('highlightTask');
 
-Features:
-- Filter tasks by assignedAgentId
-- Show status badges
-- Priority indicators
-- Empty state
+// Clear the param after highlighting is done
+const clearHighlight = useCallback(() => {
+  setSearchParams((prev) => {
+    prev.delete('highlightTask');
+    return prev;
+  });
+}, [setSearchParams]);
 ```
 
-### New Component: `AgentSkills.tsx`
+### 3. Pass Highlight State to MissionQueue
 
-Shows agent's available skills:
+Add highlightTaskId prop to MissionQueue:
 
 ```text
-src/components/agent/AgentSkills.tsx
-
-Props:
-- skillIds: string[]
-- allSkills: Skill[]
-
-Features:
-- Match agent.skills array to full skill objects
-- Display skill icon, name, category
-- Show enabled/disabled state
-- Tooltip with description
+<MissionQueue
+  ...
+  highlightTaskId={highlightTaskId}
+  onHighlightComplete={clearHighlight}
+/>
 ```
 
-### New Component: `AgentActivity.tsx`
+### 4. Update MissionQueue to Handle Highlighting
 
-Agent-specific activity feed:
+Forward the highlight prop to the correct column and card:
 
 ```text
-src/components/agent/AgentActivity.tsx
+interface MissionQueueProps {
+  ...
+  highlightTaskId?: string | null;
+  onHighlightComplete?: () => void;
+}
 
-Props:
-- activities: ActivityEvent[]
-- agentId: string
-
-Features:
-- Filter by agentId
-- Show recent 10 events
-- Relative timestamps
-- Activity type icons
+// Pass to KanbanColumn
+<KanbanColumn
+  ...
+  highlightTaskId={highlightTaskId}
+  onHighlightComplete={onHighlightComplete}
+/>
 ```
 
-### Update: `AgentDetail.tsx`
+### 5. Update KanbanColumn
 
-Add Overview tab and pass additional data:
+Pass highlight state to the correct task card:
 
 ```text
-Changes:
-1. Add "Overview" tab as default (value="overview")
-2. Import skills, tasks, activities from useOpenClawData
-3. Pass filtered data to new components
-4. Reorder tabs: Overview, Soul, Memory, Sessions
+interface KanbanColumnProps {
+  ...
+  highlightTaskId?: string | null;
+  onHighlightComplete?: () => void;
+}
+
+// In SortableTaskCard
+<SortableTaskCard
+  ...
+  isHighlighted={task.id === highlightTaskId}
+  onHighlightComplete={
+    task.id === highlightTaskId ? onHighlightComplete : undefined
+  }
+/>
 ```
 
----
+### 6. Update SortableTaskCard and TaskCard
 
-## Data Flow
+Add highlight animation and scroll-into-view:
 
 ```text
-useOpenClawData
-    ├── agents
-    ├── tasks (filter by assignedAgentId)
-    ├── skills (match by agent.skills array)
-    └── activities (filter by agentId)
-            │
-            v
-      AgentDetail.tsx
-            │
-            ├── AgentHeader (existing)
-            ├── AgentOverview (new - default tab)
-            │     ├── Stats cards
-            │     ├── AgentTasks
-            │     ├── AgentSkills
-            │     └── AgentActivity
-            ├── SoulViewer (existing)
-            ├── MemoryTimeline (existing)
-            └── SessionTranscripts (existing)
+interface SortableTaskCardProps {
+  ...
+  isHighlighted?: boolean;
+  onHighlightComplete?: () => void;
+}
+
+// In SortableTaskCard - add ref for scrolling
+const cardRef = useRef<HTMLDivElement>(null);
+
+useEffect(() => {
+  if (isHighlighted && cardRef.current) {
+    cardRef.current.scrollIntoView({ 
+      behavior: 'smooth', 
+      block: 'center' 
+    });
+    // Clear highlight after animation
+    const timer = setTimeout(() => {
+      onHighlightComplete?.();
+    }, 3000);
+    return () => clearTimeout(timer);
+  }
+}, [isHighlighted, onHighlightComplete]);
+
+// Pass to TaskCard
+<TaskCard
+  ...
+  isHighlighted={isHighlighted}
+/>
+```
+
+### 7. Add Highlight Styling to TaskCard
+
+Apply visual highlight effect:
+
+```text
+interface TaskCardProps {
+  ...
+  isHighlighted?: boolean;
+}
+
+// In TaskCard className
+<motion.div
+  className={cn(
+    ...
+    isHighlighted && 'ring-2 ring-primary ring-offset-2 animate-pulse'
+  )}
+  ...
+>
 ```
 
 ---
 
 ## File Changes
 
-### New Files
-
-| File | Description |
-|------|-------------|
-| `src/components/agent/AgentOverview.tsx` | Main overview dashboard component |
-| `src/components/agent/AgentTasks.tsx` | Assigned tasks list component |
-| `src/components/agent/AgentSkills.tsx` | Agent skills display component |
-| `src/components/agent/AgentActivity.tsx` | Agent-specific activity feed |
-
 ### Modified Files
 
 | File | Changes |
 |------|---------|
-| `src/pages/AgentDetail.tsx` | Add Overview tab, import additional data from hook, pass to new components |
+| `src/components/agent/AgentTasks.tsx` | Add click handler with navigation using query param |
+| `src/components/dashboard/Dashboard.tsx` | Read highlightTask from URL params, pass to MissionQueue, clear after done |
+| `src/components/dashboard/MissionQueue.tsx` | Accept highlightTaskId prop, pass to KanbanColumn |
+| `src/components/dashboard/KanbanColumn.tsx` | Accept highlightTaskId, pass to matching SortableTaskCard |
+| `src/components/dashboard/SortableTaskCard.tsx` | Add scroll-into-view effect, pass highlight to TaskCard |
+| `src/components/dashboard/TaskCard.tsx` | Add isHighlighted prop with ring/pulse styling |
 
 ---
 
-## UI Design Details
+## Visual Effect
 
-### Stats Cards
+When a task is highlighted:
 
-Four horizontal cards with:
-- Icon in colored background
-- Main value (animated counter)
-- Label below
-
-Cards: Created, Last Active, Sessions, Tokens Used
-
-### Tasks Panel
-
-- Card with header "Assigned Tasks"
-- List of task items with:
-  - Status dot (color-coded)
-  - Task title
-  - Priority badge
-- "No tasks assigned" empty state
-- Max 5 tasks shown with "View all" link
-
-### Skills Panel
-
-- Card with header "Skills"
-- Grid of skill badges with:
-  - Emoji icon
-  - Skill name
-  - Category tag
-- Tooltip on hover with description
-
-### Activity Section
-
-- Card with header "Recent Activity"
-- Vertical list of events:
-  - Activity type icon
-  - Description text
-  - Relative timestamp
-- "No recent activity" empty state
+1. **Scroll**: Card smoothly scrolls into center of viewport
+2. **Ring**: Primary-colored ring appears around the card
+3. **Pulse**: Subtle pulse animation draws attention
+4. **Duration**: Effect lasts 3 seconds then clears
+5. **URL Cleanup**: Query param is removed after highlight completes
 
 ---
 
-## Animation
+## User Experience
 
-Using existing framer-motion patterns:
-- StaggerContainer for list items
-- Fade-in for cards
-- AnimatedCounter for statistics
-- Smooth tab transitions with AnimatePresence
+### Flow
+
+1. User is viewing Agent Detail page → Overview tab → Assigned Tasks
+2. User clicks on a task in the list
+3. Browser navigates to `/` with `?highlightTask=task-123`
+4. Dashboard loads with Mission Queue tab active
+5. The target task card scrolls into view
+6. A glowing ring animation highlights the card for 3 seconds
+7. Highlight fades, URL param is cleared
+
+### Edge Cases
+
+- **Task Not Found**: If task was deleted, no highlight applied
+- **Different Column**: Works regardless of which Kanban column the task is in
+- **Direct URL Access**: Highlighting works even when loading page directly with query param
 
 ---
 
 ## Implementation Steps
 
-1. Create `AgentTasks.tsx` component for displaying assigned tasks
-2. Create `AgentSkills.tsx` component for displaying agent skills
-3. Create `AgentActivity.tsx` component for agent-specific activity
-4. Create `AgentOverview.tsx` combining all sections
-5. Update `AgentDetail.tsx` to add Overview tab and wire up data
-6. Update tab order to make Overview the default view
-7. Test all components with mock data
+1. Update `TaskCard.tsx` to accept `isHighlighted` prop with ring styling
+2. Update `SortableTaskCard.tsx` to handle scroll-into-view and highlight timeout
+3. Update `KanbanColumn.tsx` to pass highlight props to correct task
+4. Update `MissionQueue.tsx` to accept and forward highlight props
+5. Update `Dashboard.tsx` to read URL query param and manage highlight state
+6. Update `AgentTasks.tsx` to navigate with query param on task click
+7. Test end-to-end: click task in agent view → navigates and highlights in dashboard
 
