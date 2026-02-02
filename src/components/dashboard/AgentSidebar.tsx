@@ -1,6 +1,7 @@
 import { motion, AnimatePresence } from 'framer-motion';
 import { ChevronLeft, ChevronRight, Users } from 'lucide-react';
 import { useState } from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { StatusIndicator } from '@/components/motion/StatusIndicator';
 import { StaggerContainer, StaggerItem } from '@/components/motion/AnimatedContainers';
 import { Badge } from '@/components/ui/badge';
@@ -12,7 +13,7 @@ import { cn } from '@/lib/utils';
 interface AgentSidebarProps {
   agents: Agent[];
   selectedAgentId?: string;
-  onSelectAgent: (agentId: string) => void;
+  onSelectAgent?: (agentId: string) => void;
 }
 
 const roleColors = {
@@ -29,9 +30,22 @@ const roleLabels = {
 
 export function AgentSidebar({ agents, selectedAgentId, onSelectAgent }: AgentSidebarProps) {
   const [collapsed, setCollapsed] = useState(false);
+  const navigate = useNavigate();
+  const location = useLocation();
 
   const workingCount = agents.filter(a => a.status === 'WORKING').length;
   const idleCount = agents.filter(a => a.status === 'IDLE').length;
+
+  const handleSelectAgent = (agentId: string) => {
+    if (onSelectAgent) {
+      onSelectAgent(agentId);
+    } else {
+      navigate(`/agent/${agentId}`);
+    }
+  };
+
+  // Check if we're on an agent detail page
+  const isAgentDetailPage = location.pathname.startsWith('/agent/');
 
   return (
     <motion.aside
@@ -105,8 +119,8 @@ export function AgentSidebar({ agents, selectedAgentId, onSelectAgent }: AgentSi
               <AgentCard
                 agent={agent}
                 collapsed={collapsed}
-                isSelected={agent.id === selectedAgentId}
-                onClick={() => onSelectAgent(agent.id)}
+                isSelected={agent.id === selectedAgentId || (isAgentDetailPage && location.pathname === `/agent/${agent.id}`)}
+                onClick={() => handleSelectAgent(agent.id)}
               />
             </StaggerItem>
           ))}
