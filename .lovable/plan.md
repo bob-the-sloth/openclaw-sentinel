@@ -1,169 +1,216 @@
 
 
-# Within-Column Task Reordering
+# Quick-Add Task Input for Kanban Board
 
-Add the ability to drag and reorder tasks within the same status column, so users can prioritize and organize their work in a custom order.
+Add the ability to create new tasks directly from each Kanban column with a quick-add input field that expands on click, allowing fast task creation without leaving the board.
 
 ---
 
 ## Overview
 
-Currently, tasks can be moved between columns (changing status), but the order within each column is determined by the original array order. This feature will allow users to drag tasks up and down within the same column to set custom priority ordering.
+Each Kanban column will have a "+" button at the bottom that expands into an inline input form. Users can quickly type a task title and press Enter to create the task directly in that column. The form will collapse after creation or on blur, keeping the interface clean.
 
 ---
 
-## Technical Approach
+## User Experience
 
-### Option: Add `order` Field to Tasks
+### Interaction Flow
 
-Add a numeric `order` field to each task that determines sort position within its column. When tasks are reordered, update the order values to reflect the new positions.
+1. User sees a subtle "+ Add task" button at the bottom of each column
+2. Clicking expands an inline input field with placeholder "Task title..."
+3. User types task title and presses Enter (or clicks a submit button)
+4. Task is created in that column with default values
+5. Input clears and stays open for rapid multi-task entry
+6. Clicking outside or pressing Escape collapses the input
 
-Benefits:
-- Persists with task data
-- Simple to sort and filter
-- Clear mental model
+### Visual Design
 
----
-
-## Implementation Details
-
-### 1. Update Task Type
-
-Add an `order` field to track position within column:
-
-```text
-interface Task {
-  id: string;
-  title: string;
-  // ... existing fields
-  order: number;  // NEW: Position within status column
-}
-```
-
-### 2. Update Mock Data
-
-Assign initial order values to all mock tasks based on their position in the array. Tasks will be sorted by `order` within each column.
-
-### 3. Add `reorderTasks` Function to Hook
-
-Create a new function in `useOpenClawData` that handles within-column reordering:
-
-```text
-const reorderTasks = useCallback((
-  activeId: string, 
-  overId: string, 
-  status: TaskStatus
-) => {
-  // Get tasks in this column, sorted by order
-  // Find indices of active and over tasks
-  // Use arrayMove to get new order
-  // Update order values for affected tasks
-});
-```
-
-### 4. Update MissionQueue Component
-
-Modify the drag handlers to detect within-column moves:
-
-```text
-handleDragEnd:
-- If activeColumn === overColumn:
-  - Call reorderTasks(activeId, overId, column)
-- Else:
-  - Call updateTaskStatus (existing behavior)
-```
-
-Import `arrayMove` from `@dnd-kit/sortable` to handle array reordering.
-
-### 5. Update `tasksByStatus` Memoization
-
-Sort tasks by their `order` field when grouping by status:
-
-```text
-acc[col.id] = tasks
-  .filter(t => t.status === col.id)
-  .sort((a, b) => a.order - b.order);
-```
+- Collapsed: Ghost button with Plus icon, matches column style
+- Expanded: Compact input with subtle border, auto-focused
+- Submit via Enter key or small button
+- Cancel via Escape or clicking outside
+- Success: Brief animation as new task appears at bottom of column
 
 ---
 
-## Drag Detection Logic
+## Technical Implementation
+
+### 1. Create `addTask` Function in Data Hook
+
+Add a new function to `useOpenClawData.ts` that creates a task:
 
 ```text
-onDragEnd(active, over):
-  1. Get activeColumn = findColumn(active.id)
-  2. Get overColumn = findColumn(over.id) OR over.id if it's a column ID
+const addTask = useCallback((title: string, status: TaskStatus) => {
+  const newTask: Task = {
+    id: `task-${Date.now()}`,
+    title: title.trim(),
+    description: '',
+    status,
+    priority: 'medium',
+    tags: [],
+    createdAt: new Date(),
+    updatedAt: new Date(),
+    order: calculateMaxOrder(status) + 1,
+  };
   
-  3. If activeColumn === overColumn AND over.id is a task (not column):
-     → Within-column reorder: reorderTasks()
+  setState(prev => ({
+    ...prev,
+    tasks: [...prev.tasks, newTask],
+    activities: [createActivity, ...prev.activities],
+    systemStatus: { ...prev.systemStatus, tasksInQueue: ... },
+  }));
+}, []);
+```
+
+### 2. Create `QuickAddTask` Component
+
+New component for the inline task creation form:
+
+```text
+src/components/dashboard/QuickAddTask.tsx
+
+Props:
+- status: TaskStatus (which column to add to)
+- onAddTask: (title: string, status: TaskStatus) => void
+
+State:
+- isExpanded: boolean (show input or button)
+- title: string (input value)
+
+Features:
+- Collapsible input field
+- Auto-focus when expanded
+- Enter to submit, Escape to cancel
+- Click-outside to collapse
+- Input validation (non-empty title)
+- Animated expand/collapse with framer-motion
+```
+
+### 3. Update `KanbanColumn` Component
+
+Add the QuickAddTask component at the bottom of each column:
+
+```text
+<div className="flex-1 space-y-2 overflow-y-auto ...">
+  <SortableContext ...>
+    {tasks.map(...)}
+  </SortableContext>
   
-  4. Else if activeColumn !== overColumn:
-     → Cross-column move: updateTaskStatus()
+  {/* Empty state if no tasks */}
+  
+  {/* Quick add input */}
+  <QuickAddTask status={status} onAddTask={onAddTask} />
+</div>
+```
+
+### 4. Wire Props Through Components
+
+Pass the new `addTask` function through the component tree:
+
+```text
+Dashboard
+  └─ MissionQueue (onAddTask prop)
+       └─ KanbanColumn (onAddTask prop)
+            └─ QuickAddTask (calls onAddTask)
 ```
 
 ---
 
-## Order Value Strategy
+## Component Design: QuickAddTask
 
-When reordering tasks within a column:
+### Collapsed State (Button)
 
-1. Get all tasks in the column sorted by current order
-2. Find the old index (where task was) and new index (where it should go)
-3. Use `arrayMove` to get the new array order
-4. Reassign sequential order values (0, 1, 2, ...) to each task
+```text
+┌─────────────────────────────────────┐
+│  + Add task                         │
+└─────────────────────────────────────┘
+```
 
-This ensures order values stay clean integers without gaps or decimals.
+- Ghost button with subtle dashed border
+- Plus icon + "Add task" text
+- Matches the "No tasks" empty state styling
+
+### Expanded State (Input)
+
+```text
+┌─────────────────────────────────────┐
+│ [Enter task title...              ] │
+└─────────────────────────────────────┘
+```
+
+- Input with placeholder
+- Auto-focused on expand
+- Submits on Enter
+- Optional small submit icon button
+
+### Animation
+
+- AnimatePresence for smooth expand/collapse
+- Height animation from 0 to full
+- Opacity fade for content
+- Focus ring on input
 
 ---
 
 ## File Changes
 
+### New Files
+
+| File | Description |
+|------|-------------|
+| `src/components/dashboard/QuickAddTask.tsx` | Collapsible quick-add input component |
+
 ### Modified Files
 
 | File | Changes |
 |------|---------|
-| `src/types/openclaw.ts` | Add `order: number` to `Task` interface |
-| `src/data/mockData.ts` | Add `order` values to all mock tasks |
-| `src/hooks/useOpenClawData.ts` | Add `reorderTasks` function |
-| `src/components/dashboard/MissionQueue.tsx` | Update `handleDragEnd` to detect and handle reordering, add `arrayMove` import |
-| `src/components/dashboard/Dashboard.tsx` | Pass `reorderTasks` to `MissionQueue` |
+| `src/hooks/useOpenClawData.ts` | Add `addTask` function |
+| `src/components/dashboard/Dashboard.tsx` | Pass `addTask` to MissionQueue |
+| `src/components/dashboard/MissionQueue.tsx` | Accept `onAddTask` prop, pass to columns |
+| `src/components/dashboard/KanbanColumn.tsx` | Accept `onAddTask` prop, render QuickAddTask |
 
 ---
 
-## Animation Behavior
+## Input Validation
 
-The existing `@dnd-kit` setup already handles the visual reordering:
+Following security best practices:
 
-- `SortableContext` with `verticalListSortingStrategy` animates gaps
-- Sibling cards shift smoothly as you drag
-- `useSortable` applies transform during drag
-- Layout animations show final positions
-
-No additional animation work needed - it's already configured.
+- Trim whitespace from input
+- Require non-empty title (minimum 1 character after trim)
+- Maximum title length: 200 characters
+- Sanitize input (no HTML allowed in title)
+- Display inline error for empty submission attempts
 
 ---
 
 ## Activity Feed Integration
 
-When tasks are reordered, add an activity event:
+When a task is created, add an activity event:
 
 ```text
 {
-  type: 'task_updated',
-  title: 'Task reordered',
-  description: '"Task name" moved in Review column'
+  type: 'task_created',
+  title: 'New task created',
+  description: '"Task title" added to Inbox'
 }
 ```
 
 ---
 
+## Keyboard Shortcuts
+
+- **Enter**: Submit task (if title is non-empty)
+- **Escape**: Cancel and collapse input
+- **Tab**: Move focus (natural browser behavior)
+
+---
+
 ## Implementation Steps
 
-1. Add `order` field to `Task` type
-2. Update mock tasks with sequential order values
-3. Add `reorderTasks` function to `useOpenClawData` hook
-4. Update `MissionQueue` to sort by order and handle reorder events
-5. Update props flow from Dashboard to MissionQueue
-6. Test reordering within columns
-7. Verify cross-column moves still work
+1. Add `addTask` function to `useOpenClawData` hook with validation
+2. Create `QuickAddTask` component with collapsible input
+3. Update `KanbanColumn` to include QuickAddTask at bottom
+4. Wire props through MissionQueue and Dashboard
+5. Add animations for expand/collapse
+6. Test keyboard navigation and edge cases
 
