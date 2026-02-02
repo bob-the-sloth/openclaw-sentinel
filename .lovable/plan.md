@@ -1,245 +1,201 @@
 
 
-# Navigate to Task from Agent Details
+# Click on Agent Skill to View Details or Filter
 
-Add the ability to click on a task in the agent's task list to navigate to the main dashboard and highlight that specific task in the Kanban board.
+Add interactive skill items in the Agent Overview that allow users to click on a skill to either view its full details in a modal or navigate to the main Skills panel filtered by that skill's category.
 
 ---
 
 ## Overview
 
-When viewing an agent's details, clicking on a task in the "Assigned Tasks" panel will:
-1. Navigate back to the main dashboard (Mission Queue)
-2. Scroll the highlighted task into view
-3. Apply a temporary visual highlight effect to make it easy to find
+When viewing an agent's skills in the Overview tab, clicking on a skill will:
+1. Open a **detail dialog** showing the skill's full information (description, requirements, version, author)
+2. Provide a **"View in Skills Panel"** button that navigates to the main dashboard Skills tab filtered by that skill's category
+
+This provides two interaction paths:
+- **Quick view**: See all details without leaving the page
+- **Deep dive**: Jump to the full Skills management panel pre-filtered
 
 ---
 
 ## Technical Approach
 
-### Strategy: URL-based Task Highlighting
+### Strategy: Dialog + URL Navigation
 
-Use URL query parameters to pass the task ID, allowing the highlight to work even on page refresh:
+1. **Skill Detail Dialog**: Use the existing shadcn Dialog component to show full skill information when clicked
+2. **Filter Navigation**: Use URL query parameters to navigate to the Skills tab with a category filter pre-applied
 
 ```text
-/dashboard → / (with query param ?highlightTask=task-123)
+URL format: /?tab=skills&category=llm
 ```
-
-The MissionQueue will read this parameter and:
-1. Scroll the task card into view
-2. Apply a pulse/glow animation
-3. Clear the highlight after a few seconds or clear the URL param
 
 ---
 
 ## Implementation Details
 
-### 1. Update AgentTasks Component
+### 1. Create SkillDetailDialog Component
 
-Make task items clickable with navigation:
+A reusable dialog component to display full skill details:
 
 ```text
-// Add useNavigate hook
-import { useNavigate } from 'react-router-dom';
+src/components/agent/SkillDetailDialog.tsx
 
-// In AgentTasks component
+Props:
+- skill: Skill | null
+- open: boolean
+- onOpenChange: (open: boolean) => void
+- onViewInPanel?: (skill: Skill) => void
+
+Content:
+- Skill icon and name (header)
+- Full description
+- Category badge
+- Version and author info
+- Requirements list with status indicators
+- Enabled/disabled status
+- "View in Skills Panel" button
+```
+
+### 2. Update AgentSkills Component
+
+Add click handlers and dialog state:
+
+```text
+Changes to AgentSkills.tsx:
+1. Add state for selected skill and dialog open
+2. Make skill items clickable (cursor-pointer)
+3. Open dialog on click with selected skill
+4. Add navigation handler for "View in Panel" button
+5. Render SkillDetailDialog with selected skill
+```
+
+Key logic:
+```text
+const [selectedSkill, setSelectedSkill] = useState<Skill | null>(null);
 const navigate = useNavigate();
 
-const handleTaskClick = (taskId: string) => {
-  navigate(`/?highlightTask=${taskId}`);
+const handleSkillClick = (skill: Skill) => {
+  setSelectedSkill(skill);
 };
 
-// Update the motion.div to be clickable
-<motion.div
-  ...
-  onClick={() => handleTaskClick(task.id)}
-  className="... cursor-pointer"
->
+const handleViewInPanel = (skill: Skill) => {
+  navigate(`/?tab=skills&category=${skill.category}`);
+};
 ```
 
-### 2. Read Query Parameter in Dashboard
+### 3. Update Dashboard to Handle URL Parameters
 
-Extract the highlight task ID from URL:
+Read tab and category from URL:
 
 ```text
-// In Dashboard.tsx
-import { useSearchParams } from 'react-router-dom';
-
-const [searchParams, setSearchParams] = useSearchParams();
-const highlightTaskId = searchParams.get('highlightTask');
-
-// Clear the param after highlighting is done
-const clearHighlight = useCallback(() => {
-  setSearchParams((prev) => {
-    prev.delete('highlightTask');
-    return prev;
-  });
-}, [setSearchParams]);
+Changes to Dashboard.tsx:
+1. Read 'tab' param to set initial mainTab
+2. Read 'category' param to pass to SkillsPanel
+3. Pass initialCategory prop to SkillsPanel
 ```
 
-### 3. Pass Highlight State to MissionQueue
+### 4. Update SkillsPanel to Accept Initial Category
 
-Add highlightTaskId prop to MissionQueue:
+Pre-select category filter from URL:
 
 ```text
-<MissionQueue
-  ...
-  highlightTaskId={highlightTaskId}
-  onHighlightComplete={clearHighlight}
-/>
+Changes to SkillsPanel.tsx:
+1. Accept initialCategory prop
+2. Use initialCategory as initial state for selectedCategory
+3. Clear URL param after applying filter (optional)
 ```
 
-### 4. Update MissionQueue to Handle Highlighting
+---
 
-Forward the highlight prop to the correct column and card:
-
-```text
-interface MissionQueueProps {
-  ...
-  highlightTaskId?: string | null;
-  onHighlightComplete?: () => void;
-}
-
-// Pass to KanbanColumn
-<KanbanColumn
-  ...
-  highlightTaskId={highlightTaskId}
-  onHighlightComplete={onHighlightComplete}
-/>
-```
-
-### 5. Update KanbanColumn
-
-Pass highlight state to the correct task card:
+## Component: SkillDetailDialog
 
 ```text
-interface KanbanColumnProps {
-  ...
-  highlightTaskId?: string | null;
-  onHighlightComplete?: () => void;
-}
+Layout:
 
-// In SortableTaskCard
-<SortableTaskCard
-  ...
-  isHighlighted={task.id === highlightTaskId}
-  onHighlightComplete={
-    task.id === highlightTaskId ? onHighlightComplete : undefined
-  }
-/>
-```
-
-### 6. Update SortableTaskCard and TaskCard
-
-Add highlight animation and scroll-into-view:
-
-```text
-interface SortableTaskCardProps {
-  ...
-  isHighlighted?: boolean;
-  onHighlightComplete?: () => void;
-}
-
-// In SortableTaskCard - add ref for scrolling
-const cardRef = useRef<HTMLDivElement>(null);
-
-useEffect(() => {
-  if (isHighlighted && cardRef.current) {
-    cardRef.current.scrollIntoView({ 
-      behavior: 'smooth', 
-      block: 'center' 
-    });
-    // Clear highlight after animation
-    const timer = setTimeout(() => {
-      onHighlightComplete?.();
-    }, 3000);
-    return () => clearTimeout(timer);
-  }
-}, [isHighlighted, onHighlightComplete]);
-
-// Pass to TaskCard
-<TaskCard
-  ...
-  isHighlighted={isHighlighted}
-/>
-```
-
-### 7. Add Highlight Styling to TaskCard
-
-Apply visual highlight effect:
-
-```text
-interface TaskCardProps {
-  ...
-  isHighlighted?: boolean;
-}
-
-// In TaskCard className
-<motion.div
-  className={cn(
-    ...
-    isHighlighted && 'ring-2 ring-primary ring-offset-2 animate-pulse'
-  )}
-  ...
->
++----------------------------------------+
+|  [X]                                   |
+|                                        |
+|  🍌  Nano Banana Pro                   |
+|  ──────────────────────────────────    |
+|                                        |
+|  High-performance LLM skill powered    |
+|  by Claude 3.5 Sonnet for complex      |
+|  reasoning tasks.                      |
+|                                        |
+|  Category:  [LLM]                      |
+|  Status:    ● Enabled                  |
+|  Version:   2.1.0                      |
+|  Author:    OpenClaw                   |
+|                                        |
+|  Requirements                          |
+|  ✓ ANTHROPIC_API_KEY (api_key)         |
+|                                        |
+|  [View in Skills Panel]                |
++----------------------------------------+
 ```
 
 ---
 
 ## File Changes
 
+### New Files
+
+| File | Description |
+|------|-------------|
+| `src/components/agent/SkillDetailDialog.tsx` | Modal dialog showing full skill details |
+
 ### Modified Files
 
 | File | Changes |
 |------|---------|
-| `src/components/agent/AgentTasks.tsx` | Add click handler with navigation using query param |
-| `src/components/dashboard/Dashboard.tsx` | Read highlightTask from URL params, pass to MissionQueue, clear after done |
-| `src/components/dashboard/MissionQueue.tsx` | Accept highlightTaskId prop, pass to KanbanColumn |
-| `src/components/dashboard/KanbanColumn.tsx` | Accept highlightTaskId, pass to matching SortableTaskCard |
-| `src/components/dashboard/SortableTaskCard.tsx` | Add scroll-into-view effect, pass highlight to TaskCard |
-| `src/components/dashboard/TaskCard.tsx` | Add isHighlighted prop with ring/pulse styling |
-
----
-
-## Visual Effect
-
-When a task is highlighted:
-
-1. **Scroll**: Card smoothly scrolls into center of viewport
-2. **Ring**: Primary-colored ring appears around the card
-3. **Pulse**: Subtle pulse animation draws attention
-4. **Duration**: Effect lasts 3 seconds then clears
-5. **URL Cleanup**: Query param is removed after highlight completes
+| `src/components/agent/AgentSkills.tsx` | Add click handlers, dialog state, render SkillDetailDialog |
+| `src/components/dashboard/Dashboard.tsx` | Read tab/category URL params, pass initialCategory to SkillsPanel |
+| `src/components/dashboard/SkillsPanel.tsx` | Accept initialCategory prop for pre-filtering |
 
 ---
 
 ## User Experience
 
-### Flow
+### Flow A: View Skill Details
+1. User is on Agent Detail page → Overview tab → Skills panel
+2. User clicks on a skill (e.g., "Nano Banana Pro")
+3. Dialog opens with full skill information
+4. User can read details and close dialog
 
-1. User is viewing Agent Detail page → Overview tab → Assigned Tasks
-2. User clicks on a task in the list
-3. Browser navigates to `/` with `?highlightTask=task-123`
-4. Dashboard loads with Mission Queue tab active
-5. The target task card scrolls into view
-6. A glowing ring animation highlights the card for 3 seconds
-7. Highlight fades, URL param is cleared
+### Flow B: Navigate to Skills Panel
+1. User is on Agent Detail page → Overview tab → Skills panel
+2. User clicks on a skill
+3. Dialog opens with skill details
+4. User clicks "View in Skills Panel" button
+5. Browser navigates to `/?tab=skills&category=llm`
+6. Dashboard loads with Skills tab active and "LLM" category pre-selected
+7. User sees all LLM skills filtered
 
-### Edge Cases
+---
 
-- **Task Not Found**: If task was deleted, no highlight applied
-- **Different Column**: Works regardless of which Kanban column the task is in
-- **Direct URL Access**: Highlighting works even when loading page directly with query param
+## Visual Design
+
+### Skill Item Hover State
+- Add subtle scale effect on hover
+- Cursor changes to pointer
+- Slight brightness increase
+
+### Dialog Styling
+- Use existing Dialog components from shadcn
+- Icon prominently displayed at top
+- Clear section separation
+- Green checkmark / red X for requirement status
+- Primary button for navigation action
 
 ---
 
 ## Implementation Steps
 
-1. Update `TaskCard.tsx` to accept `isHighlighted` prop with ring styling
-2. Update `SortableTaskCard.tsx` to handle scroll-into-view and highlight timeout
-3. Update `KanbanColumn.tsx` to pass highlight props to correct task
-4. Update `MissionQueue.tsx` to accept and forward highlight props
-5. Update `Dashboard.tsx` to read URL query param and manage highlight state
-6. Update `AgentTasks.tsx` to navigate with query param on task click
-7. Test end-to-end: click task in agent view → navigates and highlights in dashboard
+1. Create `SkillDetailDialog.tsx` component with full skill display
+2. Update `AgentSkills.tsx` to add click handler and dialog state
+3. Update `Dashboard.tsx` to read `tab` and `category` URL params
+4. Update `SkillsPanel.tsx` to accept and use `initialCategory` prop
+5. Add hover effects and cursor styling to skill items
+6. Test dialog opens with correct skill data
+7. Test navigation filters Skills panel correctly
 
