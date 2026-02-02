@@ -1,6 +1,8 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useMemo } from 'react';
 import { arrayMove } from '@dnd-kit/sortable';
 import type { Agent, Task, ActivityEvent, SystemStatus, Skill, ActivityType, TaskStatus } from '@/types/openclaw';
+import { useGatewayConnection } from './useGatewayConnection';
+import { GATEWAY_CONFIG, type ConnectionInfo } from '@/config/gateway';
 import {
   mockAgents,
   mockTasks,
@@ -16,7 +18,6 @@ interface OpenClawState {
   skills: Skill[];
   activities: ActivityEvent[];
   systemStatus: SystemStatus;
-  isConnected: boolean;
 }
 
 export function useOpenClawData() {
@@ -26,18 +27,87 @@ export function useOpenClawData() {
     skills: mockSkills,
     activities: mockActivityEvents,
     systemStatus: mockSystemStatus,
-    isConnected: true,
   });
 
-  // Simulate real-time updates
+  // Gateway event handlers
+  const handleAgentUpdate = useCallback((agent: Agent) => {
+    setState(prev => ({
+      ...prev,
+      agents: prev.agents.some(a => a.id === agent.id)
+        ? prev.agents.map(a => a.id === agent.id ? { ...a, ...agent } : a)
+        : [...prev.agents, agent],
+      systemStatus: {
+        ...prev.systemStatus,
+        activeAgents: prev.agents.filter(a => 
+          a.id === agent.id ? agent.status !== 'OFFLINE' : a.status !== 'OFFLINE'
+        ).length,
+      },
+    }));
+  }, []);
+
+  const handleTaskUpdate = useCallback((task: Task) => {
+    setState(prev => ({
+      ...prev,
+      tasks: prev.tasks.some(t => t.id === task.id)
+        ? prev.tasks.map(t => t.id === task.id ? { ...t, ...task } : t)
+        : [...prev.tasks, task],
+      systemStatus: {
+        ...prev.systemStatus,
+        tasksInQueue: prev.tasks.filter(t =>
+          t.id === task.id ? task.status !== 'DONE' : t.status !== 'DONE'
+        ).length,
+      },
+    }));
+  }, []);
+
+  const handleActivityEvent = useCallback((activity: ActivityEvent) => {
+    setState(prev => ({
+      ...prev,
+      activities: [activity, ...prev.activities].slice(0, 50),
+    }));
+  }, []);
+
+  const handleSystemStatus = useCallback((status: SystemStatus) => {
+    setState(prev => ({
+      ...prev,
+      systemStatus: { ...prev.systemStatus, ...status },
+    }));
+  }, []);
+
+  const handleConnectionChange = useCallback((info: ConnectionInfo) => {
+    setState(prev => ({
+      ...prev,
+      systemStatus: {
+        ...prev.systemStatus,
+        gatewayConnected: info.status === 'connected',
+        gatewayUrl: GATEWAY_CONFIG.url,
+      },
+    }));
+  }, []);
+
+  // Use the gateway connection hook
+  const { connectionInfo, connect, disconnect, send } = useGatewayConnection({
+    onAgentUpdate: handleAgentUpdate,
+    onTaskUpdate: handleTaskUpdate,
+    onActivityEvent: handleActivityEvent,
+    onSystemStatus: handleSystemStatus,
+    onConnectionChange: handleConnectionChange,
+  });
+
+  // Simulate real-time updates when in demo mode (gateway not connected)
   useEffect(() => {
+    if (!connectionInfo.isDemoMode) {
+      // Gateway is connected, no need for simulation
+      return;
+    }
+
     const activityInterval = setInterval(() => {
       // Add random activity every 8-15 seconds
       if (Math.random() > 0.5) {
         const newActivity = generateRandomActivity();
         setState(prev => ({
           ...prev,
-          activities: [newActivity, ...prev.activities].slice(0, 50), // Keep last 50
+          activities: [newActivity, ...prev.activities].slice(0, 50),
         }));
       }
     }, 8000);
@@ -49,7 +119,6 @@ export function useOpenClawData() {
           if (Math.random() > 0.9) {
             const statuses: Agent['status'][] = ['WORKING', 'IDLE', 'OFFLINE'];
             const currentIndex = statuses.indexOf(agent.status);
-            // More likely to stay in current state or move to adjacent
             const newIndex = Math.random() > 0.7 
               ? (currentIndex + 1) % 3 
               : currentIndex;
@@ -76,7 +145,7 @@ export function useOpenClawData() {
       clearInterval(activityInterval);
       clearInterval(statusInterval);
     };
-  }, []);
+  }, [connectionInfo.isDemoMode]);
 
   const toggleSkill = useCallback((skillId: string) => {
     setState(prev => {
@@ -140,7 +209,6 @@ export function useOpenClawData() {
 
   const reorderTasks = useCallback((activeId: string, overId: string, status: TaskStatus) => {
     setState(prev => {
-      // Get tasks in this column, sorted by order
       const columnTasks = prev.tasks
         .filter(t => t.status === status)
         .sort((a, b) => a.order - b.order);
@@ -152,10 +220,7 @@ export function useOpenClawData() {
         return prev;
       }
 
-      // Reorder the column tasks
       const reorderedColumnTasks = arrayMove(columnTasks, oldIndex, newIndex);
-
-      // Reassign sequential order values
       const updatedIds = new Map<string, number>();
       reorderedColumnTasks.forEach((task, index) => {
         updatedIds.set(task.id, index);
@@ -187,7 +252,6 @@ export function useOpenClawData() {
 
   const addTask = useCallback((title: string, status: TaskStatus) => {
     setState(prev => {
-      // Calculate max order in the target column
       const tasksInColumn = prev.tasks.filter(t => t.status === status);
       const maxOrder = tasksInColumn.length > 0
         ? Math.max(...tasksInColumn.map(t => t.order)) + 1
@@ -234,7 +298,6 @@ export function useOpenClawData() {
       
       deletedTask = task;
       
-      // Remove from tasks but DON'T log activity yet (for undo support)
       return {
         ...prev,
         tasks: prev.tasks.filter(t => t.id !== taskId),
@@ -252,7 +315,6 @@ export function useOpenClawData() {
 
   const restoreTask = useCallback((task: Task) => {
     setState(prev => {
-      // Check if task already exists to prevent duplicates
       if (prev.tasks.some(t => t.id === task.id)) return prev;
       
       return {
@@ -280,8 +342,12 @@ export function useOpenClawData() {
     }));
   }, []);
 
-  return {
+  // Memoize the return value to prevent unnecessary re-renders
+  return useMemo(() => ({
     ...state,
+    connectionInfo,
+    isConnected: connectionInfo.status === 'connected',
+    isDemoMode: connectionInfo.isDemoMode,
     toggleSkill,
     updateTaskStatus,
     reorderTasks,
@@ -289,5 +355,21 @@ export function useOpenClawData() {
     deleteTask,
     restoreTask,
     confirmTaskDeletion,
-  };
+    reconnect: connect,
+    disconnectGateway: disconnect,
+    sendToGateway: send,
+  }), [
+    state,
+    connectionInfo,
+    toggleSkill,
+    updateTaskStatus,
+    reorderTasks,
+    addTask,
+    deleteTask,
+    restoreTask,
+    confirmTaskDeletion,
+    connect,
+    disconnect,
+    send,
+  ]);
 }

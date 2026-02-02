@@ -186,3 +186,11 @@ export interface RealtimeEvent {
   payload: Agent | Task | Session | ActivityEvent | SystemStatus;
   timestamp: Date;
 }
+
+// WebSocket outgoing message types
+export interface GatewayMessage {
+  action: 'subscribe' | 'unsubscribe' | 'ping' | 'pong';
+  channels?: ('agents' | 'tasks' | 'sessions' | 'activities' | 'system')[];
+  timestamp?: number;
+  data?: Record<string, unknown>;
+}
