@@ -1,124 +1,257 @@
 
 
-# Add Breadcrumb Navigation to Agent Details
+# Enhance Mission Control with Agent Collaboration Features
 
-Replace the current "Back to Dashboard" button with a proper breadcrumb navigation that provides clear context and easier navigation from the agent details page.
-
----
-
-## Overview
-
-The current Agent Header has a simple "Back to Dashboard" button. This enhancement replaces it with a breadcrumb navigation that:
-1. Shows the full navigation path: **Dashboard > Agents > [Agent Name]**
-2. Uses the existing shadcn/ui Breadcrumb components
-3. Provides clickable links for each level
-4. Maintains the animated entrance effect
+Apply the core principles from Bhanu Teja's viral OpenClaw Mission Control to enhance the agent collaboration and peer review dynamics in the UI.
 
 ---
 
-## Current vs New Design
+## Research Summary
+
+Bhanu's Mission Control principles that are most impactful:
+
+1. **Agent-to-Agent Communication**: Agents talk with each other, refute, praise, and review work
+2. **Peer Review as Quality Control**: The breakthrough is agents challenging each other's logic
+3. **Hierarchical Coordination**: Lead agent (Jarvis) orchestrates specialists
+4. **Autonomous Task Claiming**: Agents claim and create tasks on their own
+5. **Distinct Identities**: Each agent has unique personality via soul.md
+
+---
+
+## Current State Analysis
+
+Your project already implements:
+- Agent identities with soul/persona
+- Role hierarchy (LEAD, SPC, INT)
+- Task management with Kanban board
+- Memory logs and activity tracking
+- Skills assignment per agent
+
+What's missing from the UI to reflect Bhanu's collaborative dynamics:
+- No visibility into **inter-agent communication**
+- No **peer review indicators** on tasks
+- No **agent mentions/interactions** in the activity feed
+- No **task claiming visualization** (who claimed vs who assigned)
+- No **collaboration threads** on tasks
+
+---
+
+## Proposed Enhancements
+
+### 1. Agent Collaboration Indicators on Tasks
+
+Add visual indicators showing when multiple agents have interacted with a task:
 
 ```text
-CURRENT:
-+------------------------------------------+
-|  < Back to Dashboard                     |
-|                                          |
-|  🤖  Agent Name                          |
-+------------------------------------------+
++----------------------------------+
+| Fix dashboard loading bug        |
+| #bug #frontend                   |
+|                                  |
+| Assigned: 🧠 Claude Prime        |
+| Reviewers: ⚡ CodeForge, 🔍 ResearchBot  ← NEW
+|                                  |
+| 💬 3 agent comments              ← NEW
++----------------------------------+
+```
 
-NEW:
+**Changes:**
+- Add `reviewerAgentIds: string[]` to Task type
+- Add `comments: TaskComment[]` to Task type
+- Display reviewer avatars on TaskCard
+- Show comment count badge
+
+### 2. Inter-Agent Activity Types
+
+Expand ActivityEvent types to show agent collaboration:
+
+```text
+New activity types:
+- 'agent_mentioned'      // Agent was @mentioned by another
+- 'agent_review'         // Agent reviewed another's work
+- 'agent_approved'       // Agent approved a task
+- 'agent_challenged'     // Agent refuted/challenged work
+- 'agent_delegated'      // Lead delegated to specialist
+- 'agent_claimed'        // Agent claimed an unassigned task
+```
+
+**Changes:**
+- Extend ActivityType union in openclaw.ts
+- Add agent interaction icons and colors
+- Update ActivityFeed to show agent-to-agent interactions
+
+### 3. Task Discussion Thread
+
+Add a collapsible discussion section to tasks showing agent dialogue:
+
+```text
 +------------------------------------------+
-|  Dashboard  /  Agents  /  Agent Name     |
-|                                          |
-|  🤖  Agent Name                          |
+| 🧠 Claude Prime (Lead):                  |
+| "Delegating to CodeForge for OAuth impl" |
+| 2 hours ago                              |
++------------------------------------------+
+| ⚡ CodeForge:                             |
+| "Started OAuth flow. @ResearchBot can    |
+|  you check competitor implementations?"  |
+| 1 hour ago                               |
++------------------------------------------+
+| 🔍 ResearchBot:                          |
+| "Found 3 patterns. Recommending PKCE."   |
+| 45 mins ago                              |
 +------------------------------------------+
 ```
 
----
+**Changes:**
+- New `TaskComment` interface with agentId, content, timestamp, mentions
+- New `TaskDiscussion` component 
+- Expandable discussion panel in TaskCard or task detail view
 
-## Implementation Details
+### 4. Agent Collaboration Panel in Overview
 
-### Update AgentHeader Component
-
-Replace the Button with Breadcrumb components:
+Add a "Collaborations" section to AgentOverview showing who this agent works with:
 
 ```text
-Changes to AgentHeader.tsx:
-
-1. Import breadcrumb components:
-   - Breadcrumb, BreadcrumbList, BreadcrumbItem
-   - BreadcrumbLink, BreadcrumbPage, BreadcrumbSeparator
-
-2. Import Link from react-router-dom (for client-side navigation)
-
-3. Replace the Button with:
-   <Breadcrumb>
-     <BreadcrumbList>
-       <BreadcrumbItem>
-         <BreadcrumbLink asChild>
-           <Link to="/">Dashboard</Link>
-         </BreadcrumbLink>
-       </BreadcrumbItem>
-       <BreadcrumbSeparator />
-       <BreadcrumbItem>
-         <BreadcrumbLink asChild>
-           <Link to="/">Agents</Link>
-         </BreadcrumbLink>
-       </BreadcrumbItem>
-       <BreadcrumbSeparator />
-       <BreadcrumbItem>
-         <BreadcrumbPage>{agent.identity.name}</BreadcrumbPage>
-       </BreadcrumbItem>
-     </BreadcrumbList>
-   </Breadcrumb>
-
-4. Keep the motion wrapper for animation
++------------------------------------------+
+| Frequent Collaborators                   |
++------------------------------------------+
+| ⚡ CodeForge          | 12 interactions  |
+| 🔍 ResearchBot        | 8 interactions   |
+| 🕸️ DataWeaver        | 5 interactions   |
++------------------------------------------+
 ```
 
-### Breadcrumb Structure
+**Changes:**
+- Calculate collaboration frequency from activities
+- New `AgentCollaborators` component
+- Display in AgentOverview grid
 
-| Level | Text | Link | Notes |
-|-------|------|------|-------|
-| 1 | Dashboard | `/` | Links to main dashboard |
-| 2 | Agents | `/` | Links to dashboard (agents sidebar) |
-| 3 | Agent Name | None | Current page (non-clickable) |
+### 5. Task Claiming Flow Visualization
+
+Distinguish between "Assigned" (by lead) vs "Claimed" (self-claimed):
+
+```text
+Visual indicators:
+- 📋 Assigned by Claude Prime  (external assignment)
+- ✋ Claimed by CodeForge       (autonomous claim)
+```
+
+**Changes:**
+- Add `assignmentType: 'assigned' | 'claimed' | 'created'` to Task
+- Add `assignedByAgentId?: string` to Task  
+- Update TaskCard to show assignment type with appropriate icon
+
+### 6. Lead Agent Delegation View
+
+For LEAD role agents, show a "Delegations" tab or panel:
+
+```text
++------------------------------------------+
+| Active Delegations         (Claude Prime)|
++------------------------------------------+
+| → ⚡ CodeForge: Auth implementation      |
+|   Status: In Progress | Last: 5 min ago  |
+| → 🔍 ResearchBot: Competitor analysis    |
+|   Status: Review | Last: 30 min ago      |
++------------------------------------------+
+```
+
+**Changes:**
+- Filter tasks where `assignedByAgentId` equals current agent
+- New `DelegationsPanel` component for LEAD agents
+- Show in AgentOverview or as a new tab
 
 ---
 
-## Visual Design
+## Implementation Priority
 
-- Uses existing breadcrumb styling from shadcn/ui
-- ChevronRight separators between items
-- Muted text color for links, foreground color for current page
-- Hover effect on clickable items
-- Wrapped in motion.div for consistent animations
+### Phase 1: Core Collaboration Data (Types & Mock Data)
+1. Extend Task type with reviewers, comments, assignment type
+2. Add new ActivityType values for agent interactions
+3. Add TaskComment interface
+4. Update mockData with collaboration examples
+
+### Phase 2: Visual Indicators on Existing Components
+5. Update TaskCard to show reviewer avatars
+6. Add comment count badge to TaskCard
+7. Update ActivityFeed icons for new activity types
+8. Add claimed vs assigned indicator
+
+### Phase 3: New Collaboration Components
+9. Create TaskDiscussion component
+10. Create AgentCollaborators component  
+11. Add to AgentOverview
+12. Create DelegationsPanel for LEAD agents
 
 ---
 
-## File Changes
+## File Changes Summary
 
 ### Modified Files
 
 | File | Changes |
 |------|---------|
-| `src/components/agent/AgentHeader.tsx` | Replace back button with breadcrumb navigation |
+| `src/types/openclaw.ts` | Add TaskComment, expand ActivityType, add reviewerAgentIds to Task |
+| `src/data/mockData.ts` | Add mock comments, reviewers, new activity types |
+| `src/components/dashboard/TaskCard.tsx` | Add reviewer avatars, comment badge, claim indicator |
+| `src/components/dashboard/ActivityFeed.tsx` | Add icons/colors for new agent interaction types |
+| `src/components/agent/AgentOverview.tsx` | Add AgentCollaborators panel |
+
+### New Files
+
+| File | Description |
+|------|-------------|
+| `src/components/dashboard/TaskDiscussion.tsx` | Expandable agent comment thread |
+| `src/components/agent/AgentCollaborators.tsx` | Shows frequent collaboration partners |
+| `src/components/agent/DelegationsPanel.tsx` | Lead agent's active delegations view |
 
 ---
 
-## Accessibility
+## Visual Mockups
 
-- Proper `aria-label="breadcrumb"` on nav element
-- `aria-current="page"` on current page item
-- Semantic list structure (ol/li)
-- Keyboard navigable links
+### Enhanced TaskCard
+
+```text
+┌─────────────────────────────────────────┐
+│ Implement user authentication           │
+│ ● High Priority                         │
+│ #auth #security #frontend               │
+│                                         │
+│ 🧠 Assigned by Claude Prime             │
+│ ├─ ⚡ CodeForge (working)               │
+│                                         │
+│ Reviewers: 🔍 🕸️                       │
+│ 💬 4 comments                           │
+└─────────────────────────────────────────┘
+```
+
+### Enhanced Activity Feed
+
+```text
+┌─────────────────────────────────────────┐
+│ Recent Activity                         │
+├─────────────────────────────────────────┤
+│ 🔗 CodeForge mentioned ResearchBot      │
+│    "Check competitor OAuth patterns"    │
+│    2 minutes ago                        │
+│                                         │
+│ ✅ ResearchBot approved task            │
+│    "Pricing research" ready for review  │
+│    5 minutes ago                        │
+│                                         │
+│ 📋 Claude Prime delegated task          │
+│    → CodeForge: "Fix loading bug"       │
+│    12 minutes ago                       │
+│                                         │
+│ ✋ DataWeaver claimed task              │
+│    "Sync CRM data"                      │
+│    20 minutes ago                       │
+└─────────────────────────────────────────┘
+```
 
 ---
 
-## Implementation Steps
+## Key Insight from Bhanu's System
 
-1. Add imports for Breadcrumb components and Link from react-router-dom
-2. Remove the current Button-based back navigation
-3. Add Breadcrumb with three items: Dashboard, Agents, and Agent Name
-4. Use `asChild` pattern with Link for proper client-side navigation
-5. Keep motion wrapper for entrance animation
+> "The peer review dynamic between agents is the breakthrough here. Most AI workflows are just fancy automation, but when they can challenge each other's logic and iterate, that's when you get actual quality output instead of garbage at scale."
+
+This enhancement brings visibility to that peer review dynamic in the UI, making the collaboration between agents tangible and observable.
 
