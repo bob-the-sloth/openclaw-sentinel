@@ -1,10 +1,11 @@
 import { useParams, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Brain, Clock, MessageSquare } from 'lucide-react';
+import { Brain, Clock, MessageSquare, LayoutDashboard } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { AgentSidebar } from '@/components/dashboard/AgentSidebar';
 import { AgentHeader } from '@/components/agent/AgentHeader';
+import { AgentOverview } from '@/components/agent/AgentOverview';
 import { SoulViewer } from '@/components/agent/SoulViewer';
 import { MemoryTimeline } from '@/components/agent/MemoryTimeline';
 import { SessionTranscripts } from '@/components/agent/SessionTranscripts';
@@ -14,10 +15,15 @@ import { mockSessions } from '@/data/mockData';
 export default function AgentDetail() {
   const { agentId } = useParams<{ agentId: string }>();
   const navigate = useNavigate();
-  const { agents } = useOpenClawData();
+  const { agents, tasks, skills, activities } = useOpenClawData();
 
   const agent = agents.find(a => a.id === agentId);
   const agentSessions = mockSessions.filter(s => s.agentId === agentId);
+  
+  // Filter data specific to this agent
+  const agentTasks = tasks.filter(t => t.assignedAgentId === agentId);
+  const agentSkills = skills.filter(s => agent?.skills.includes(s.id));
+  const agentActivities = activities.filter(a => a.agentId === agentId);
 
   if (!agent) {
     return (
@@ -48,9 +54,16 @@ export default function AgentDetail() {
 
         {/* Tabbed Content */}
         <div className="flex-1 overflow-hidden">
-          <Tabs defaultValue="soul" className="h-full flex flex-col">
+          <Tabs defaultValue="overview" className="h-full flex flex-col">
             <div className="px-6 border-b border-border">
               <TabsList className="bg-transparent h-12 gap-2 p-0">
+                <TabsTrigger 
+                  value="overview"
+                  className="data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:border-b-2 data-[state=active]:border-primary rounded-none px-4 gap-2"
+                >
+                  <LayoutDashboard className="h-4 w-4" />
+                  Overview
+                </TabsTrigger>
                 <TabsTrigger 
                   value="soul"
                   className="data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:border-b-2 data-[state=active]:border-primary rounded-none px-4 gap-2"
@@ -84,6 +97,23 @@ export default function AgentDetail() {
               <ScrollArea className="h-full">
                 <div className="p-6 max-w-4xl">
                   <AnimatePresence mode="wait">
+                    <TabsContent value="overview" className="m-0 focus-visible:outline-none">
+                      <motion.div
+                        key="overview"
+                        initial={{ opacity: 0, y: 20 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -20 }}
+                        transition={{ duration: 0.3 }}
+                      >
+                        <AgentOverview
+                          agent={agent}
+                          tasks={agentTasks}
+                          skills={agentSkills}
+                          activities={agentActivities}
+                        />
+                      </motion.div>
+                    </TabsContent>
+
                     <TabsContent value="soul" className="m-0 focus-visible:outline-none">
                       <motion.div
                         key="soul"
