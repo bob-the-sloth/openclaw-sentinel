@@ -185,10 +185,51 @@ export function useOpenClawData() {
     });
   }, []);
 
+  const addTask = useCallback((title: string, status: TaskStatus) => {
+    setState(prev => {
+      // Calculate max order in the target column
+      const tasksInColumn = prev.tasks.filter(t => t.status === status);
+      const maxOrder = tasksInColumn.length > 0
+        ? Math.max(...tasksInColumn.map(t => t.order)) + 1
+        : 0;
+
+      const newTask = {
+        id: `task-${Date.now()}`,
+        title: title.trim(),
+        description: '',
+        status,
+        priority: 'medium' as const,
+        tags: [],
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        order: maxOrder,
+      };
+
+      const newActivity: ActivityEvent = {
+        id: `activity-${Date.now()}`,
+        type: 'task_created',
+        title: 'New task created',
+        description: `"${newTask.title}" added to ${status.replace('_', ' ')}`,
+        timestamp: new Date(),
+      };
+
+      return {
+        ...prev,
+        tasks: [...prev.tasks, newTask],
+        activities: [newActivity, ...prev.activities].slice(0, 50),
+        systemStatus: {
+          ...prev.systemStatus,
+          tasksInQueue: prev.tasks.filter(t => t.status !== 'DONE').length + 1,
+        },
+      };
+    });
+  }, []);
+
   return {
     ...state,
     toggleSkill,
     updateTaskStatus,
     reorderTasks,
+    addTask,
   };
 }
