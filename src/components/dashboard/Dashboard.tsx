@@ -22,6 +22,7 @@ export function Dashboard() {
     updateTaskStatus,
     reorderTasks,
     addTask,
+    deleteTask,
   } = useOpenClawData();
 
   const [selectedAgentId, setSelectedAgentId] = useState<string | undefined>();
@@ -73,6 +74,7 @@ export function Dashboard() {
                 onUpdateTaskStatus={updateTaskStatus}
                 onReorderTasks={reorderTasks}
                 onAddTask={addTask}
+                onDeleteTask={deleteTask}
               />
             ) : (
               <div className="flex-1 overflow-y-auto">

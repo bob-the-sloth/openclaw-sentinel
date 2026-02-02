@@ -225,11 +225,39 @@ export function useOpenClawData() {
     });
   }, []);
 
+  const deleteTask = useCallback((taskId: string) => {
+    setState(prev => {
+      const task = prev.tasks.find(t => t.id === taskId);
+      if (!task) return prev;
+
+      const newActivity: ActivityEvent = {
+        id: `activity-${Date.now()}`,
+        type: 'task_updated',
+        title: 'Task deleted',
+        description: `"${task.title}" was removed`,
+        timestamp: new Date(),
+      };
+
+      return {
+        ...prev,
+        tasks: prev.tasks.filter(t => t.id !== taskId),
+        activities: [newActivity, ...prev.activities].slice(0, 50),
+        systemStatus: {
+          ...prev.systemStatus,
+          tasksInQueue: prev.tasks.filter(t => 
+            t.id !== taskId && t.status !== 'DONE'
+          ).length,
+        },
+      };
+    });
+  }, []);
+
   return {
     ...state,
     toggleSkill,
     updateTaskStatus,
     reorderTasks,
     addTask,
+    deleteTask,
   };
 }
