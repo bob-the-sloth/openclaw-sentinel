@@ -1,0 +1,164 @@
+// OpenClaw Type Definitions
+// Based on official OpenClaw documentation and gateway API
+
+export type AgentStatus = 'WORKING' | 'IDLE' | 'OFFLINE';
+export type AgentRole = 'LEAD' | 'SPC' | 'INT'; // Lead, Specialist, Integrator
+
+export interface AgentIdentity {
+  name: string;
+  emoji: string;
+  vibe: string;
+}
+
+export interface AgentSoul {
+  persona: string;
+  boundaries: string[];
+  tone: string;
+  context: string;
+}
+
+export interface AgentMemory {
+  dailyLogs: MemoryLog[];
+  summary: string;
+  lastUpdated: Date;
+}
+
+export interface MemoryLog {
+  date: string;
+  content: string;
+  highlights: string[];
+}
+
+export interface Agent {
+  id: string;
+  identity: AgentIdentity;
+  role: AgentRole;
+  status: AgentStatus;
+  soul: AgentSoul;
+  memory: AgentMemory;
+  workspace: string;
+  activeSessions: number;
+  totalTokens: number;
+  skills: string[]; // skill IDs
+  createdAt: Date;
+  lastActive: Date;
+}
+
+export interface Skill {
+  id: string;
+  name: string;
+  description: string;
+  enabled: boolean;
+  category: SkillCategory;
+  requirements: SkillRequirement[];
+  icon: string;
+  version: string;
+  author: string;
+  configuredKeys?: string[];
+}
+
+export type SkillCategory = 
+  | 'llm' 
+  | 'search' 
+  | 'code' 
+  | 'browser' 
+  | 'communication' 
+  | 'storage' 
+  | 'utility';
+
+export interface SkillRequirement {
+  type: 'binary' | 'api_key' | 'config';
+  name: string;
+  installed: boolean;
+  description?: string;
+}
+
+export interface Session {
+  id: string;
+  sessionKey: string;
+  agentId: string;
+  origin: SessionOrigin;
+  status: SessionStatus;
+  transcript: TranscriptMessage[];
+  tokensUsed: number;
+  createdAt: Date;
+  updatedAt: Date;
+  metadata?: Record<string, unknown>;
+}
+
+export type SessionOrigin = 'cli' | 'api' | 'web' | 'mcp';
+export type SessionStatus = 'active' | 'idle' | 'closed';
+
+export interface TranscriptMessage {
+  id: string;
+  role: 'user' | 'assistant' | 'system' | 'tool';
+  content: string;
+  timestamp: Date;
+  tokens?: number;
+  toolCalls?: ToolCall[];
+}
+
+export interface ToolCall {
+  id: string;
+  name: string;
+  arguments: Record<string, unknown>;
+  result?: string;
+  status: 'pending' | 'running' | 'completed' | 'failed';
+}
+
+export interface Task {
+  id: string;
+  title: string;
+  description: string;
+  status: TaskStatus;
+  priority: TaskPriority;
+  assignedAgentId?: string;
+  tags: string[];
+  createdAt: Date;
+  updatedAt: Date;
+  dueDate?: Date;
+  sessionId?: string;
+}
+
+export type TaskStatus = 'INBOX' | 'ASSIGNED' | 'IN_PROGRESS' | 'REVIEW' | 'DONE';
+export type TaskPriority = 'low' | 'medium' | 'high' | 'urgent';
+
+export interface ActivityEvent {
+  id: string;
+  type: ActivityType;
+  agentId?: string;
+  title: string;
+  description: string;
+  timestamp: Date;
+  metadata?: Record<string, unknown>;
+}
+
+export type ActivityType = 
+  | 'task_created' 
+  | 'task_updated' 
+  | 'task_completed'
+  | 'agent_status_changed'
+  | 'session_started'
+  | 'session_ended'
+  | 'skill_enabled'
+  | 'skill_disabled'
+  | 'comment_added'
+  | 'decision_made'
+  | 'memory_updated';
+
+export interface SystemStatus {
+  gatewayConnected: boolean;
+  gatewayUrl: string;
+  activeAgents: number;
+  tasksInQueue: number;
+  totalSessions: number;
+  uptime: number;
+  lastHealthCheck: Date;
+}
+
+// Real-time update events
+export interface RealtimeEvent {
+  type: 'agent_update' | 'task_update' | 'session_update' | 'activity' | 'system_status';
+  payload: Agent | Task | Session | ActivityEvent | SystemStatus;
+  timestamp: Date;
+}
