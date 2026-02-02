@@ -225,23 +225,19 @@ export function useOpenClawData() {
     });
   }, []);
 
-  const deleteTask = useCallback((taskId: string) => {
+  const deleteTask = useCallback((taskId: string): Task | null => {
+    let deletedTask: Task | null = null;
+    
     setState(prev => {
       const task = prev.tasks.find(t => t.id === taskId);
       if (!task) return prev;
-
-      const newActivity: ActivityEvent = {
-        id: `activity-${Date.now()}`,
-        type: 'task_updated',
-        title: 'Task deleted',
-        description: `"${task.title}" was removed`,
-        timestamp: new Date(),
-      };
-
+      
+      deletedTask = task;
+      
+      // Remove from tasks but DON'T log activity yet (for undo support)
       return {
         ...prev,
         tasks: prev.tasks.filter(t => t.id !== taskId),
-        activities: [newActivity, ...prev.activities].slice(0, 50),
         systemStatus: {
           ...prev.systemStatus,
           tasksInQueue: prev.tasks.filter(t => 
@@ -250,6 +246,38 @@ export function useOpenClawData() {
         },
       };
     });
+    
+    return deletedTask;
+  }, []);
+
+  const restoreTask = useCallback((task: Task) => {
+    setState(prev => {
+      // Check if task already exists to prevent duplicates
+      if (prev.tasks.some(t => t.id === task.id)) return prev;
+      
+      return {
+        ...prev,
+        tasks: [...prev.tasks, task],
+        systemStatus: {
+          ...prev.systemStatus,
+          tasksInQueue: prev.tasks.filter(t => t.status !== 'DONE').length + 
+            (task.status !== 'DONE' ? 1 : 0),
+        },
+      };
+    });
+  }, []);
+
+  const confirmTaskDeletion = useCallback((task: Task) => {
+    setState(prev => ({
+      ...prev,
+      activities: [{
+        id: `activity-${Date.now()}`,
+        type: 'task_updated' as const,
+        title: 'Task deleted',
+        description: `"${task.title}" was removed`,
+        timestamp: new Date(),
+      }, ...prev.activities].slice(0, 50),
+    }));
   }, []);
 
   return {
@@ -259,5 +287,7 @@ export function useOpenClawData() {
     reorderTasks,
     addTask,
     deleteTask,
+    restoreTask,
+    confirmTaskDeletion,
   };
 }

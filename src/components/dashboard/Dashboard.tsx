@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { LayoutGrid, Zap, List } from 'lucide-react';
@@ -8,6 +8,8 @@ import { MissionQueue } from '@/components/dashboard/MissionQueue';
 import { ActivityFeed } from '@/components/dashboard/ActivityFeed';
 import { SkillsPanel } from '@/components/dashboard/SkillsPanel';
 import { useOpenClawData } from '@/hooks/useOpenClawData';
+import { useToast } from '@/hooks/use-toast';
+import { ToastAction } from '@/components/ui/toast';
 
 type MainTab = 'missions' | 'skills';
 
@@ -23,10 +25,42 @@ export function Dashboard() {
     reorderTasks,
     addTask,
     deleteTask,
+    restoreTask,
+    confirmTaskDeletion,
   } = useOpenClawData();
 
+  const { toast } = useToast();
   const [selectedAgentId, setSelectedAgentId] = useState<string | undefined>();
   const [mainTab, setMainTab] = useState<MainTab>('missions');
+
+  const handleDeleteTask = useCallback((taskId: string) => {
+    const deletedTask = deleteTask(taskId);
+    if (!deletedTask) return;
+    
+    let undoClicked = false;
+    
+    toast({
+      title: "Task deleted",
+      description: `"${deletedTask.title}" was removed`,
+      action: (
+        <ToastAction 
+          altText="Undo" 
+          onClick={() => {
+            undoClicked = true;
+            restoreTask(deletedTask);
+          }}
+        >
+          Undo
+        </ToastAction>
+      ),
+      onOpenChange: (open) => {
+        // When toast closes without undo, confirm the deletion
+        if (!open && !undoClicked) {
+          confirmTaskDeletion(deletedTask);
+        }
+      },
+    });
+  }, [deleteTask, restoreTask, confirmTaskDeletion, toast]);
 
   return (
     <div className="flex flex-col h-screen overflow-hidden bg-background">
@@ -74,7 +108,7 @@ export function Dashboard() {
                 onUpdateTaskStatus={updateTaskStatus}
                 onReorderTasks={reorderTasks}
                 onAddTask={addTask}
-                onDeleteTask={deleteTask}
+                onDeleteTask={handleDeleteTask}
               />
             ) : (
               <div className="flex-1 overflow-y-auto">
