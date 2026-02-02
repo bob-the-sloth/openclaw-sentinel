@@ -1,255 +1,169 @@
 
 
-# Drag-and-Drop Mission Queue Implementation
+# Within-Column Task Reordering
 
-Add full Kanban-style drag-and-drop functionality to the Mission Queue, allowing tasks to be dragged between status columns with smooth animations and visual feedback.
+Add the ability to drag and reorder tasks within the same status column, so users can prioritize and organize their work in a custom order.
 
 ---
 
 ## Overview
 
-Transform the Mission Queue into a fully interactive Kanban board where tasks can be dragged between columns (INBOX, ASSIGNED, IN_PROGRESS, REVIEW, DONE). The implementation will use `@dnd-kit` - the industry-standard React drag-and-drop library - combined with framer-motion for enhanced animations.
+Currently, tasks can be moved between columns (changing status), but the order within each column is determined by the original array order. This feature will allow users to drag tasks up and down within the same column to set custom priority ordering.
 
 ---
 
-## Why @dnd-kit Over Pure Framer-Motion
+## Technical Approach
 
-Framer-motion's `Reorder` component is designed for single-list reordering. For cross-container drag-and-drop (Kanban), `@dnd-kit` provides:
+### Option: Add `order` Field to Tasks
 
-- Purpose-built API for multi-container scenarios
-- Collision detection algorithms (rectIntersection, closestCenter)
-- Accessibility built-in (keyboard navigation, screen readers)
-- Touch device support
-- DragOverlay for smooth visual feedback
-- Better performance with many items
+Add a numeric `order` field to each task that determines sort position within its column. When tasks are reordered, update the order values to reflect the new positions.
 
----
-
-## Implementation Approach
-
-### New Dependencies
-
-```text
-@dnd-kit/core       - Core drag and drop primitives
-@dnd-kit/sortable   - Sortable preset for lists
-@dnd-kit/utilities  - CSS transform utilities
-```
-
-### Component Architecture
-
-```text
-MissionQueue (DndContext provider)
-├── KanbanColumn (useDroppable) × 5
-│   ├── SortableContext (for within-column reorder)
-│   └── SortableTaskCard (useSortable) × n
-└── DragOverlay (floating preview during drag)
-```
+Benefits:
+- Persists with task data
+- Simple to sort and filter
+- Clear mental model
 
 ---
 
-## Detailed Changes
+## Implementation Details
 
-### 1. Install Dependencies
+### 1. Update Task Type
 
-Add `@dnd-kit/core`, `@dnd-kit/sortable`, and `@dnd-kit/utilities` to package.json.
-
-### 2. Refactor MissionQueue Component
-
-Wrap the entire board in `DndContext` to manage drag state:
+Add an `order` field to track position within column:
 
 ```text
-<DndContext
-  sensors={sensors}
-  collisionDetection={closestCenter}
-  onDragStart={handleDragStart}
-  onDragOver={handleDragOver}
-  onDragEnd={handleDragEnd}
->
-  {columns...}
-  <DragOverlay>
-    {activeTask && <TaskCard task={activeTask} />}
-  </DragOverlay>
-</DndContext>
-```
-
-### 3. Create KanbanColumn Component
-
-Each column becomes a droppable container:
-
-```text
-function KanbanColumn({ status, tasks, ... }) {
-  const { setNodeRef, isOver } = useDroppable({ id: status });
-  
-  return (
-    <div ref={setNodeRef} className={isOver ? 'ring-2 ring-primary' : ''}>
-      <SortableContext items={taskIds} strategy={verticalListSortingStrategy}>
-        {tasks.map(task => <SortableTaskCard key={task.id} task={task} />)}
-      </SortableContext>
-    </div>
-  );
+interface Task {
+  id: string;
+  title: string;
+  // ... existing fields
+  order: number;  // NEW: Position within status column
 }
 ```
 
-### 4. Create SortableTaskCard Component
+### 2. Update Mock Data
 
-Wrap TaskCard with sortable behavior:
+Assign initial order values to all mock tasks based on their position in the array. Tasks will be sorted by `order` within each column.
+
+### 3. Add `reorderTasks` Function to Hook
+
+Create a new function in `useOpenClawData` that handles within-column reordering:
 
 ```text
-function SortableTaskCard({ task, agent }) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = 
-    useSortable({ id: task.id });
-  
-  const style = {
-    transform: CSS.Transform.toString(transform),
-    transition,
-    opacity: isDragging ? 0.5 : 1,
-  };
-  
-  return (
-    <div ref={setNodeRef} style={style} {...attributes} {...listeners}>
-      <TaskCard task={task} agent={agent} />
-    </div>
-  );
-}
+const reorderTasks = useCallback((
+  activeId: string, 
+  overId: string, 
+  status: TaskStatus
+) => {
+  // Get tasks in this column, sorted by order
+  // Find indices of active and over tasks
+  // Use arrayMove to get new order
+  // Update order values for affected tasks
+});
 ```
 
-### 5. Implement Drag Handlers
+### 4. Update MissionQueue Component
 
-Handle the three key events:
-
-**onDragStart**: Track which task is being dragged for overlay
+Modify the drag handlers to detect within-column moves:
 
 ```text
-const handleDragStart = (event) => {
-  setActiveId(event.active.id);
-};
+handleDragEnd:
+- If activeColumn === overColumn:
+  - Call reorderTasks(activeId, overId, column)
+- Else:
+  - Call updateTaskStatus (existing behavior)
 ```
 
-**onDragOver**: Handle cross-column movement
+Import `arrayMove` from `@dnd-kit/sortable` to handle array reordering.
+
+### 5. Update `tasksByStatus` Memoization
+
+Sort tasks by their `order` field when grouping by status:
 
 ```text
-const handleDragOver = (event) => {
-  const { active, over } = event;
-  if (!over) return;
-  
-  const activeColumn = findColumn(active.id);
-  const overColumn = findColumn(over.id) || over.id; // over.id might be column ID
-  
-  if (activeColumn !== overColumn) {
-    // Move task to new column
-    onUpdateTaskStatus(active.id, overColumn);
-  }
-};
-```
-
-**onDragEnd**: Finalize the move and clean up
-
-```text
-const handleDragEnd = (event) => {
-  setActiveId(null);
-  const { active, over } = event;
-  
-  if (!over) return;
-  
-  // Final status update if needed
-  const targetColumn = findColumn(over.id) || over.id;
-  onUpdateTaskStatus(active.id, targetColumn);
-};
-```
-
-### 6. Configure Sensors
-
-Use pointer and keyboard sensors for accessibility:
-
-```text
-const sensors = useSensors(
-  useSensor(PointerSensor, {
-    activationConstraint: { distance: 8 } // Prevent accidental drags
-  }),
-  useSensor(KeyboardSensor, {
-    coordinateGetter: sortableKeyboardCoordinates
-  })
-);
+acc[col.id] = tasks
+  .filter(t => t.status === col.id)
+  .sort((a, b) => a.order - b.order);
 ```
 
 ---
 
-## Visual Feedback
-
-### While Dragging
-
-- **Source card**: Semi-transparent (opacity: 0.5)
-- **Drag overlay**: Card follows cursor with shadow-glow effect
-- **Drop target column**: Subtle highlight ring (ring-2 ring-primary/30)
-- **Drop indicator**: Gap appears where card will land
-
-### Animations
-
-Combine @dnd-kit with framer-motion:
+## Drag Detection Logic
 
 ```text
-- Smooth transform transitions during drag
-- Spring physics when card snaps into place
-- Layout animations for sibling cards shifting
-- Scale effect on drag overlay for "lift" feel
+onDragEnd(active, over):
+  1. Get activeColumn = findColumn(active.id)
+  2. Get overColumn = findColumn(over.id) OR over.id if it's a column ID
+  
+  3. If activeColumn === overColumn AND over.id is a task (not column):
+     → Within-column reorder: reorderTasks()
+  
+  4. Else if activeColumn !== overColumn:
+     → Cross-column move: updateTaskStatus()
 ```
+
+---
+
+## Order Value Strategy
+
+When reordering tasks within a column:
+
+1. Get all tasks in the column sorted by current order
+2. Find the old index (where task was) and new index (where it should go)
+3. Use `arrayMove` to get the new array order
+4. Reassign sequential order values (0, 1, 2, ...) to each task
+
+This ensures order values stay clean integers without gaps or decimals.
 
 ---
 
 ## File Changes
 
-### New Files
-
-```text
-src/components/dashboard/KanbanColumn.tsx    - Droppable column wrapper
-src/components/dashboard/SortableTaskCard.tsx - Sortable task card wrapper
-```
-
 ### Modified Files
 
+| File | Changes |
+|------|---------|
+| `src/types/openclaw.ts` | Add `order: number` to `Task` interface |
+| `src/data/mockData.ts` | Add `order` values to all mock tasks |
+| `src/hooks/useOpenClawData.ts` | Add `reorderTasks` function |
+| `src/components/dashboard/MissionQueue.tsx` | Update `handleDragEnd` to detect and handle reordering, add `arrayMove` import |
+| `src/components/dashboard/Dashboard.tsx` | Pass `reorderTasks` to `MissionQueue` |
+
+---
+
+## Animation Behavior
+
+The existing `@dnd-kit` setup already handles the visual reordering:
+
+- `SortableContext` with `verticalListSortingStrategy` animates gaps
+- Sibling cards shift smoothly as you drag
+- `useSortable` applies transform during drag
+- Layout animations show final positions
+
+No additional animation work needed - it's already configured.
+
+---
+
+## Activity Feed Integration
+
+When tasks are reordered, add an activity event:
+
 ```text
-package.json                                  - Add @dnd-kit dependencies
-src/components/dashboard/MissionQueue.tsx     - Add DndContext, handlers
-src/components/dashboard/TaskCard.tsx         - Extract to separate file (optional)
+{
+  type: 'task_updated',
+  title: 'Task reordered',
+  description: '"Task name" moved in Review column'
+}
 ```
-
----
-
-## Accessibility Features
-
-@dnd-kit provides built-in accessibility:
-
-- **Keyboard navigation**: Space/Enter to pick up, arrow keys to move, Escape to cancel
-- **Screen reader announcements**: "Picked up task X", "Dropped in column Y"
-- **Focus management**: Proper focus handling during drag operations
-
----
-
-## Technical Details
-
-### Collision Detection
-
-Using `closestCenter` algorithm - finds the droppable whose center is closest to the dragged item. This works well for Kanban columns.
-
-### State Management
-
-The existing `useOpenClawData` hook's `updateTaskStatus` function already handles status changes. We just need to call it when a task is dropped in a new column.
-
-### Performance Considerations
-
-- DragOverlay renders outside the normal flow for smooth 60fps dragging
-- useSortable memoization prevents unnecessary re-renders
-- Layout animations are hardware-accelerated via CSS transforms
 
 ---
 
 ## Implementation Steps
 
-1. **Install @dnd-kit packages** - Add core, sortable, and utilities
-2. **Create KanbanColumn component** - Droppable wrapper with visual feedback
-3. **Create SortableTaskCard component** - Drag handle and sortable behavior
-4. **Refactor MissionQueue** - Add DndContext, sensors, and handlers
-5. **Add visual feedback styles** - Dragging states, drop indicators
-6. **Test cross-column moves** - Ensure status updates correctly
-7. **Add keyboard accessibility** - Test with keyboard navigation
+1. Add `order` field to `Task` type
+2. Update mock tasks with sequential order values
+3. Add `reorderTasks` function to `useOpenClawData` hook
+4. Update `MissionQueue` to sort by order and handle reorder events
+5. Update props flow from Dashboard to MissionQueue
+6. Test reordering within columns
+7. Verify cross-column moves still work
 
