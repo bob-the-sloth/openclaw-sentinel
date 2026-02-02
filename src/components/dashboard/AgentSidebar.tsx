@@ -37,11 +37,10 @@ export function AgentSidebar({ agents, selectedAgentId, onSelectAgent }: AgentSi
   const idleCount = agents.filter(a => a.status === 'IDLE').length;
 
   const handleSelectAgent = (agentId: string) => {
-    if (onSelectAgent) {
-      onSelectAgent(agentId);
-    } else {
-      navigate(`/agent/${agentId}`);
-    }
+    // Always navigate to agent detail page
+    navigate(`/agent/${agentId}`);
+    // Also call callback if provided (for additional state updates)
+    onSelectAgent?.(agentId);
   };
 
   // Check if we're on an agent detail page
