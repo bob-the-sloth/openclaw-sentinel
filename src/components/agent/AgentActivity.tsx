@@ -11,6 +11,11 @@ import {
   Lightbulb,
   Brain,
   Activity,
+  AtSign,
+  ThumbsUp,
+  AlertTriangle,
+  GitPullRequest,
+  Hand,
 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -33,6 +38,13 @@ const activityConfig: Record<ActivityType, { icon: typeof Activity; color: strin
   comment_added: { icon: MessageSquare, color: 'text-blue-500' },
   decision_made: { icon: Lightbulb, color: 'text-yellow-500' },
   memory_updated: { icon: Brain, color: 'text-purple-500' },
+  // Agent collaboration types
+  agent_mentioned: { icon: AtSign, color: 'text-accent' },
+  agent_review: { icon: GitPullRequest, color: 'text-role-specialist' },
+  agent_approved: { icon: ThumbsUp, color: 'text-status-working' },
+  agent_challenged: { icon: AlertTriangle, color: 'text-destructive' },
+  agent_delegated: { icon: GitPullRequest, color: 'text-role-lead' },
+  agent_claimed: { icon: Hand, color: 'text-role-integrator' },
 };
 
 export function AgentActivity({ activities }: AgentActivityProps) {

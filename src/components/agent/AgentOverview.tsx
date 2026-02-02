@@ -6,10 +6,13 @@ import { AnimatedCounter } from '@/components/motion/AnimatedCounter';
 import { AgentTasks } from './AgentTasks';
 import { AgentSkills } from './AgentSkills';
 import { AgentActivity } from './AgentActivity';
+import { AgentCollaborators } from './AgentCollaborators';
+import { DelegationsPanel } from './DelegationsPanel';
 import type { Agent, Task, Skill, ActivityEvent } from '@/types/openclaw';
 
 interface AgentOverviewProps {
   agent: Agent;
+  agents: Agent[];
   tasks: Task[];
   skills: Skill[];
   activities: ActivityEvent[];
@@ -51,7 +54,7 @@ function StatCard({ icon: Icon, label, value, isCounter = false, delay = 0 }: St
   );
 }
 
-export function AgentOverview({ agent, tasks, skills, activities }: AgentOverviewProps) {
+export function AgentOverview({ agent, agents, tasks, skills, activities }: AgentOverviewProps) {
   const formattedCreatedAt = format(new Date(agent.createdAt), 'MMM d, yyyy');
   const lastActiveAgo = formatDistanceToNow(new Date(agent.lastActive), { addSuffix: true });
   const formattedTokens = agent.totalTokens >= 1000000
@@ -59,6 +62,8 @@ export function AgentOverview({ agent, tasks, skills, activities }: AgentOvervie
     : agent.totalTokens >= 1000
       ? `${(agent.totalTokens / 1000).toFixed(0)}K`
       : agent.totalTokens.toString();
+
+  const isLead = agent.role === 'LEAD';
 
   return (
     <div className="space-y-6">
@@ -95,6 +100,22 @@ export function AgentOverview({ agent, tasks, skills, activities }: AgentOvervie
       <div className="grid md:grid-cols-2 gap-6">
         <AgentTasks tasks={tasks} />
         <AgentSkills skills={skills} />
+      </div>
+
+      {/* Collaboration Section */}
+      <div className={`grid gap-6 ${isLead ? 'md:grid-cols-2' : 'md:grid-cols-1'}`}>
+        <AgentCollaborators 
+          currentAgent={agent} 
+          agents={agents} 
+          activities={activities} 
+        />
+        {isLead && (
+          <DelegationsPanel 
+            currentAgent={agent} 
+            agents={agents} 
+            tasks={tasks} 
+          />
+        )}
       </div>
 
       {/* Activity Section */}
