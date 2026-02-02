@@ -1,166 +1,175 @@
 
 
-# Real-time WebSocket Connection to OpenClaw Gateway
+# Add Gateway Settings Panel
 
-Add a robust WebSocket connection to the OpenClaw Gateway (ws://127.0.0.1:18789) for live agent collaboration updates, replacing the current mock interval-based simulation.
+Create a settings panel to configure the gateway URL and connection parameters with real-time updates and persistence via localStorage.
 
 ---
 
 ## Overview
 
-The current implementation uses `setInterval` to simulate real-time updates. This plan introduces:
+Add a settings dialog accessible from the header that allows users to:
 
-1. **WebSocket Connection Manager** - A dedicated hook for managing the gateway connection lifecycle
-2. **Automatic Reconnection** - Exponential backoff with configurable retry limits
-3. **Live Event Processing** - Handle all RealtimeEvent types (agent, task, session, activity, system)
-4. **Connection Status UI** - Real-time connection status in the header with visual feedback
-5. **Fallback to Mock Data** - Graceful degradation when gateway is unavailable
+1. **Configure Gateway URL** - Change the WebSocket endpoint
+2. **Adjust Reconnection Settings** - Max attempts, delays, backoff multiplier
+3. **Configure Heartbeat** - Interval and timeout settings
+4. **Reset to Defaults** - One-click restore of default values
+5. **Test Connection** - Validate the configured URL before saving
 
 ---
 
 ## Architecture
 
 ```text
-                                   ┌─────────────────────┐
-                                   │   OpenClaw Gateway  │
-                                   │ ws://127.0.0.1:18789│
-                                   └──────────┬──────────┘
-                                              │
-                                    WebSocket Connection
-                                              │
-                                              ▼
-┌─────────────────────────────────────────────────────────────────────┐
-│                        useGatewayConnection                         │
-│  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐                 │
-│  │  Connect    │  │  Reconnect  │  │   Message   │                 │
-│  │  Manager    │  │   Logic     │  │   Handler   │                 │
-│  └─────────────┘  └─────────────┘  └─────────────┘                 │
-│                              │                                      │
-│                     Dispatch events to                              │
-│                              ▼                                      │
-│                    useOpenClawData                                  │
-└─────────────────────────────────────────────────────────────────────┘
-                              │
-              ┌───────────────┼───────────────┐
-              ▼               ▼               ▼
-        ┌──────────┐   ┌──────────┐   ┌──────────┐
-        │  Agents  │   │  Tasks   │   │ Activity │
-        │  Update  │   │  Update  │   │  Update  │
-        └──────────┘   └──────────┘   └──────────┘
+┌─────────────────────────────────────────────────────────┐
+│                     MetricsHeader                       │
+│  ┌────────────┐  ┌────────────┐  ┌──────────────────┐  │
+│  │   Theme    │  │  Settings  │  │ Connection Status│  │
+│  │   Toggle   │  │   Button   │  │    Indicator     │  │
+│  └────────────┘  └────────────┘  └──────────────────┘  │
+└─────────────────────────────────────────────────────────┘
+                          │
+                          ▼
+┌─────────────────────────────────────────────────────────┐
+│                   SettingsDialog                        │
+│  ┌─────────────────────────────────────────────────┐   │
+│  │ Gateway URL: [ws://127.0.0.1:18789    ] [Test]  │   │
+│  ├─────────────────────────────────────────────────┤   │
+│  │ Reconnection Settings                           │   │
+│  │   Max Attempts: [5]                             │   │
+│  │   Base Delay:   [1000] ms                       │   │
+│  │   Max Delay:    [30000] ms                      │   │
+│  │   Backoff:      [2] x                           │   │
+│  ├─────────────────────────────────────────────────┤   │
+│  │ Heartbeat Settings                              │   │
+│  │   Interval: [30000] ms                          │   │
+│  │   Timeout:  [5000] ms                           │   │
+│  ├─────────────────────────────────────────────────┤   │
+│  │        [Reset Defaults]    [Cancel] [Save]      │   │
+│  └─────────────────────────────────────────────────┘   │
+└─────────────────────────────────────────────────────────┘
 ```
 
 ---
 
 ## Implementation Details
 
-### 1. New Hook: useGatewayConnection
+### 1. Gateway Settings Context & Hook
 
-A dedicated hook for WebSocket lifecycle management:
+Create a React context to manage gateway configuration with localStorage persistence:
 
 ```text
-src/hooks/useGatewayConnection.ts
+src/contexts/GatewaySettingsContext.tsx
 
-State:
-- socket: WebSocket | null
-- connectionStatus: 'connecting' | 'connected' | 'disconnected' | 'reconnecting'
-- reconnectAttempts: number
-- lastError: string | null
+Interface GatewaySettings:
+- url: string
+- reconnect: { maxAttempts, baseDelay, maxDelay, backoffMultiplier }
+- heartbeat: { interval, timeout }
 
-Config:
-- gatewayUrl: string (default: 'ws://127.0.0.1:18789')
-- maxReconnectAttempts: number (default: 5)
-- baseReconnectDelay: number (default: 1000ms)
-- maxReconnectDelay: number (default: 30000ms)
+Context provides:
+- settings: GatewaySettings (current config)
+- updateSettings: (partial) => void
+- resetToDefaults: () => void
+- isModified: boolean (differs from defaults)
 
-Methods:
-- connect(): void
-- disconnect(): void
-- send(message: object): void
-
-Events exposed via callbacks:
-- onAgentUpdate(agent: Agent): void
-- onTaskUpdate(task: Task): void
-- onSessionUpdate(session: Session): void
-- onActivityEvent(activity: ActivityEvent): void
-- onSystemStatus(status: SystemStatus): void
-- onConnectionChange(status): void
+Persistence:
+- Load from localStorage on mount
+- Save to localStorage on change
+- Key: 'openclaw-gateway-settings'
 ```
 
-### 2. WebSocket Message Protocol
+### 2. Update Gateway Configuration
 
-Based on the existing RealtimeEvent type:
+Modify the config to support dynamic settings:
 
 ```text
-Incoming message format:
-{
-  "type": "agent_update" | "task_update" | "session_update" | "activity" | "system_status",
-  "payload": { ... },
-  "timestamp": "2025-02-02T12:00:00Z"
-}
+src/config/gateway.ts changes:
 
-Outgoing message format (for future bidirectional communication):
-{
-  "action": "subscribe" | "unsubscribe" | "ping",
-  "channel": "agents" | "tasks" | "sessions" | "activities" | "system",
-  "data": { ... }
-}
+- Keep GATEWAY_CONFIG as the DEFAULT values
+- Export a new GATEWAY_DEFAULTS constant for reset functionality
+- The actual runtime config will come from context
 ```
 
-### 3. Update useOpenClawData Hook
+### 3. Settings Dialog Component
 
-Integrate WebSocket events with existing state management:
+Create a full-featured settings dialog:
 
 ```text
-Changes to useOpenClawData.ts:
+src/components/settings/GatewaySettingsDialog.tsx
 
-1. Accept optional gateway event handlers or use internal dispatch
-2. Add methods for processing incoming real-time events:
-   - handleAgentUpdate(agent): merge or update agent in state
-   - handleTaskUpdate(task): merge or update task in state
-   - handleActivityEvent(activity): prepend to activities array
-   - handleSystemStatusUpdate(status): update systemStatus
+Sections:
+1. Gateway Connection
+   - URL input with validation (must be ws:// or wss://)
+   - "Test Connection" button with loading state
 
-3. Keep mock simulation as fallback when gateway is disconnected
-4. Expose connection status for UI consumption
+2. Reconnection Behavior
+   - Max Attempts (1-10 range)
+   - Base Delay (500-5000ms)
+   - Max Delay (5000-60000ms)
+   - Backoff Multiplier (1.5-3)
+
+3. Heartbeat/Keep-alive
+   - Interval (10000-120000ms)
+   - Timeout (1000-30000ms)
+
+4. Actions
+   - Reset to Defaults button
+   - Cancel button
+   - Save button (disabled if validation fails)
+
+Validation:
+- URL must start with ws:// or wss://
+- Numeric fields must be within valid ranges
+- Show inline validation errors
 ```
 
-### 4. Connection Status UI Enhancement
+### 4. Settings Button in Header
 
-Update MetricsHeader to show detailed connection status:
+Add a settings gear icon button to MetricsHeader:
 
 ```text
-Connection States Visual:
-- Connecting:   🔄 Spinner + "Connecting..."  (yellow)
-- Connected:    ✓ Wifi icon + "Online"       (green)
-- Reconnecting: 🔄 Spinner + "Reconnecting (2/5)" (orange)
-- Disconnected: ✗ WifiOff + "Offline"        (red)
+Position: Between ThemeToggle and ConnectionStatusIndicator
 
-Add tooltip with additional details:
-- Gateway URL
-- Last successful connection
-- Reconnect attempt count
+Visual:
+- Settings icon (gear/cog)
+- Subtle hover effect
+- Opens SettingsDialog on click
 ```
 
-### 5. Connection Configuration
+### 5. Dynamic Configuration in useGatewayConnection
 
-Add a configuration context or constants:
+Update the hook to accept dynamic configuration:
 
 ```text
-src/config/gateway.ts
+Changes to useGatewayConnection.ts:
 
-export const GATEWAY_CONFIG = {
-  url: 'ws://127.0.0.1:18789',
-  reconnect: {
-    maxAttempts: 5,
-    baseDelay: 1000,
-    maxDelay: 30000,
-    backoffMultiplier: 2,
-  },
-  heartbeat: {
-    interval: 30000,
-    timeout: 5000,
-  },
-};
+- Accept config parameter (optional, defaults to GATEWAY_CONFIG)
+- Use provided config instead of static import
+- Support reconnecting with new config when it changes
+
+Usage:
+const { connectionInfo, connect } = useGatewayConnection({
+  config: gatewaySettings, // From context
+  onAgentUpdate: ...
+});
+```
+
+### 6. Connection Test Feature
+
+Implement a quick connection test:
+
+```text
+Test flow:
+1. User clicks "Test Connection"
+2. Attempt WebSocket connection to configured URL
+3. Wait for open event (or timeout after 5s)
+4. Show success/failure toast
+5. Close test connection
+
+Visual feedback:
+- Button shows loading spinner during test
+- Success: green checkmark + "Connection successful"
+- Failure: red X + error message
 ```
 
 ---
@@ -171,146 +180,141 @@ export const GATEWAY_CONFIG = {
 
 | File | Description |
 |------|-------------|
-| `src/hooks/useGatewayConnection.ts` | WebSocket connection lifecycle hook |
-| `src/config/gateway.ts` | Gateway configuration constants |
+| `src/contexts/GatewaySettingsContext.tsx` | Settings context with localStorage persistence |
+| `src/components/settings/GatewaySettingsDialog.tsx` | Main settings dialog component |
+| `src/hooks/useGatewaySettings.ts` | Hook for accessing/updating settings |
 
 ### Modified Files
 
 | File | Changes |
 |------|---------|
-| `src/hooks/useOpenClawData.ts` | Integrate WebSocket events, add event handlers |
-| `src/components/dashboard/MetricsHeader.tsx` | Enhanced connection status with tooltip |
-| `src/types/openclaw.ts` | Add WebSocket message types if needed |
+| `src/config/gateway.ts` | Export GATEWAY_DEFAULTS, add type for settings |
+| `src/hooks/useGatewayConnection.ts` | Accept dynamic config, reconnect on config change |
+| `src/hooks/useOpenClawData.ts` | Use settings from context |
+| `src/components/dashboard/MetricsHeader.tsx` | Add settings button, pass settings to tooltip |
+| `src/components/dashboard/Dashboard.tsx` | Wrap with GatewaySettingsProvider |
+| `src/App.tsx` | Add GatewaySettingsProvider at root level |
 
 ---
 
-## Technical Implementation
+## Visual Design
 
-### useGatewayConnection Hook
+### Settings Button
 
 ```text
-Key Logic:
-
-1. Connection Lifecycle:
-   - Create WebSocket on mount or manual connect()
-   - Set up event listeners (open, close, error, message)
-   - Parse JSON messages and validate against RealtimeEvent type
-   - Route to appropriate callback based on event type
-
-2. Reconnection Strategy:
-   - On close/error: calculate delay using exponential backoff
-   - delay = min(baseDelay * 2^attempts, maxDelay)
-   - Track attempts, reset on successful connection
-   - Stop after maxAttempts, set status to disconnected
-
-3. Heartbeat/Keep-alive:
-   - Send ping every 30 seconds
-   - Expect pong within 5 seconds
-   - Close and reconnect on timeout
-
-4. Cleanup:
-   - Cancel pending reconnect timers
-   - Close socket on unmount
+┌──────────────────────────────────────────────────────────┐
+│  ... │ 🌙 │ ⚙️ │ ● Demo Mode │                          │
+│      │    │    │             │                          │
+│      │    └────│─────────────│──── Settings button      │
+│      │         │             │                          │
+└──────────────────────────────────────────────────────────┘
 ```
 
-### Event Processing in useOpenClawData
+### Settings Dialog Layout
 
 ```text
-Integration Pattern:
-
-const { connectionStatus, ... } = useGatewayConnection({
-  onAgentUpdate: (agent) => {
-    setState(prev => ({
-      ...prev,
-      agents: prev.agents.map(a => 
-        a.id === agent.id ? { ...a, ...agent } : a
-      ),
-    }));
-  },
-  onTaskUpdate: (task) => {
-    setState(prev => ({
-      ...prev,
-      tasks: prev.tasks.map(t =>
-        t.id === task.id ? { ...t, ...task } : t
-      ),
-    }));
-  },
-  onActivityEvent: (activity) => {
-    setState(prev => ({
-      ...prev,
-      activities: [activity, ...prev.activities].slice(0, 50),
-    }));
-  },
-  // ... other handlers
-});
+┌──────────────────────────────────────────────────────────┐
+│  Gateway Settings                                    ✕   │
+│  Configure your OpenClaw Gateway connection              │
+├──────────────────────────────────────────────────────────┤
+│                                                          │
+│  CONNECTION                                              │
+│  ┌────────────────────────────────────────────────────┐  │
+│  │ Gateway URL                                        │  │
+│  │ ┌──────────────────────────────┐ ┌──────────────┐ │  │
+│  │ │ ws://127.0.0.1:18789         │ │ Test         │ │  │
+│  │ └──────────────────────────────┘ └──────────────┘ │  │
+│  │ WebSocket URL for the OpenClaw gateway server      │  │
+│  └────────────────────────────────────────────────────┘  │
+│                                                          │
+│  RECONNECTION                                            │
+│  ┌────────────────────────────────────────────────────┐  │
+│  │ Max Attempts    Base Delay    Max Delay   Backoff  │  │
+│  │ ┌────────┐     ┌────────┐   ┌────────┐  ┌──────┐ │  │
+│  │ │   5    │     │ 1000   │   │ 30000  │  │  2   │ │  │
+│  │ └────────┘     └────────┘   └────────┘  └──────┘ │  │
+│  └────────────────────────────────────────────────────┘  │
+│                                                          │
+│  HEARTBEAT                                               │
+│  ┌────────────────────────────────────────────────────┐  │
+│  │ Ping Interval              Timeout                 │  │
+│  │ ┌──────────────────┐      ┌──────────────────┐    │  │
+│  │ │ 30000 ms         │      │ 5000 ms          │    │  │
+│  │ └──────────────────┘      └──────────────────┘    │  │
+│  └────────────────────────────────────────────────────┘  │
+│                                                          │
+├──────────────────────────────────────────────────────────┤
+│  ↺ Reset to Defaults              [Cancel]  [Save]       │
+└──────────────────────────────────────────────────────────┘
 ```
 
 ---
 
-## Fallback Behavior
+## Technical Details
 
-When the gateway is unavailable:
-
-1. **Initial Load**: Use mock data from `mockData.ts`
-2. **Simulation Mode**: Keep existing interval-based simulation active when disconnected
-3. **Visual Indicator**: Show "Offline (Demo Mode)" in header
-4. **Automatic Retry**: Continue attempting reconnection in background
-
----
-
-## Connection Status Component
+### localStorage Schema
 
 ```text
-┌─────────────────────────────────────────────────┐
-│  [Status Indicator]                             │
-│  ┌─────────────────────────────────────────┐    │
-│  │ ● Connecting...                         │    │
-│  │   Gateway: ws://127.0.0.1:18789         │    │
-│  └─────────────────────────────────────────┘    │
-│                                                 │
-│  [On Hover Tooltip]                             │
-│  ┌─────────────────────────────────────────┐    │
-│  │ OpenClaw Gateway                        │    │
-│  │ Status: Connected                       │    │
-│  │ URL: ws://127.0.0.1:18789               │    │
-│  │ Connected: 2 minutes ago                │    │
-│  │ Messages received: 47                   │    │
-│  └─────────────────────────────────────────┘    │
-└─────────────────────────────────────────────────┘
+Key: 'openclaw-gateway-settings'
+Value (JSON):
+{
+  "url": "ws://127.0.0.1:18789",
+  "reconnect": {
+    "maxAttempts": 5,
+    "baseDelay": 1000,
+    "maxDelay": 30000,
+    "backoffMultiplier": 2
+  },
+  "heartbeat": {
+    "interval": 30000,
+    "timeout": 5000
+  }
+}
 ```
+
+### Validation Rules
+
+| Field | Validation |
+|-------|------------|
+| URL | Must match `^wss?://` pattern |
+| Max Attempts | Integer, 1-10 |
+| Base Delay | Integer, 500-5000ms |
+| Max Delay | Integer, 5000-60000ms |
+| Backoff Multiplier | Number, 1.5-3 |
+| Heartbeat Interval | Integer, 10000-120000ms |
+| Heartbeat Timeout | Integer, 1000-30000ms |
+
+### Config Change Behavior
+
+When settings are saved:
+1. Update context state
+2. Persist to localStorage
+3. Disconnect current WebSocket
+4. Reconnect with new configuration
+5. Show toast confirmation
 
 ---
 
 ## Implementation Steps
 
-1. **Create gateway configuration file** with URL and reconnection settings
-2. **Build useGatewayConnection hook** with full lifecycle management
-3. **Add WebSocket message types** to openclaw.ts for outgoing messages
-4. **Integrate hook into useOpenClawData** with event dispatch to state
-5. **Update MetricsHeader** with enhanced connection status and tooltip
-6. **Add demo mode indicator** when gateway is unavailable
-7. **Test reconnection scenarios** (disconnect, reconnect, max attempts)
-8. **Verify event processing** for all RealtimeEvent types
+1. **Create GatewaySettings types and defaults** in `src/config/gateway.ts`
+2. **Create GatewaySettingsContext** with localStorage persistence
+3. **Create useGatewaySettings hook** for easy access
+4. **Build GatewaySettingsDialog component** with all form fields
+5. **Update useGatewayConnection** to accept dynamic config
+6. **Add settings button to MetricsHeader**
+7. **Update useOpenClawData** to use settings context
+8. **Wrap app with GatewaySettingsProvider** in App.tsx
+9. **Implement connection test feature**
+10. **Add toast notifications** for save/reset actions
 
 ---
 
-## Error Handling
+## Form Validation UX
 
-| Scenario | Behavior |
-|----------|----------|
-| Connection refused | Start reconnection with backoff |
-| Invalid message format | Log warning, ignore message |
-| Parse error | Log error, continue listening |
-| Max reconnects reached | Stay disconnected, show "Demo Mode" |
-| Network offline | Detect via navigator.onLine, pause reconnects |
-
----
-
-## Future Enhancements
-
-- **Bidirectional Communication**: Send task updates back to gateway
-- **Channel Subscriptions**: Subscribe to specific agents/tasks
-- **Optimistic Updates**: Local state update + server confirmation
-- **Message Queuing**: Queue outgoing messages when disconnected
-- **Multiple Gateways**: Support for failover to backup gateways
+- Real-time validation as user types
+- Red border and error message for invalid fields
+- Save button disabled when form has errors
+- Show "unsaved changes" indicator in dialog title
+- Confirm dialog when closing with unsaved changes
 
