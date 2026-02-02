@@ -33,13 +33,27 @@ export function Dashboard() {
   const { toast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
   const [selectedAgentId, setSelectedAgentId] = useState<string | undefined>();
-  const [mainTab, setMainTab] = useState<MainTab>('missions');
+  
+  // Read tab from URL params (for skill category navigation)
+  const tabParam = searchParams.get('tab');
+  const categoryParam = searchParams.get('category');
+  const [mainTab, setMainTab] = useState<MainTab>(
+    tabParam === 'skills' ? 'skills' : 'missions'
+  );
   
   const highlightTaskId = searchParams.get('highlightTask');
   
   const clearHighlight = useCallback(() => {
     setSearchParams((prev) => {
       prev.delete('highlightTask');
+      return prev;
+    }, { replace: true });
+  }, [setSearchParams]);
+
+  const clearCategoryParam = useCallback(() => {
+    setSearchParams((prev) => {
+      prev.delete('tab');
+      prev.delete('category');
       return prev;
     }, { replace: true });
   }, [setSearchParams]);
@@ -125,7 +139,12 @@ export function Dashboard() {
               />
             ) : (
               <div className="flex-1 overflow-y-auto">
-                <SkillsPanel skills={skills} onToggleSkill={toggleSkill} />
+                <SkillsPanel
+                  skills={skills}
+                  onToggleSkill={toggleSkill}
+                  initialCategory={categoryParam as any}
+                  onCategoryApplied={clearCategoryParam}
+                />
               </div>
             )}
 

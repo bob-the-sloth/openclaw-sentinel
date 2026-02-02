@@ -7,10 +7,13 @@ import { Switch } from '@/components/ui/switch';
 import { Badge } from '@/components/ui/badge';
 import type { Skill, SkillCategory } from '@/types/openclaw';
 import { cn } from '@/lib/utils';
+import { useEffect, useRef } from 'react';
 
 interface SkillsPanelProps {
   skills: Skill[];
   onToggleSkill: (skillId: string) => void;
+  initialCategory?: SkillCategory | null;
+  onCategoryApplied?: () => void;
 }
 
 const categoryLabels: Record<SkillCategory, string> = {
@@ -33,9 +36,24 @@ const categoryColors: Record<SkillCategory, string> = {
   utility: 'bg-muted text-muted-foreground',
 };
 
-export function SkillsPanel({ skills, onToggleSkill }: SkillsPanelProps) {
+export function SkillsPanel({
+  skills,
+  onToggleSkill,
+  initialCategory,
+  onCategoryApplied,
+}: SkillsPanelProps) {
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<SkillCategory | 'all'>('all');
+  const initialCategoryApplied = useRef(false);
+
+  // Apply initial category from URL param
+  useEffect(() => {
+    if (initialCategory && !initialCategoryApplied.current) {
+      setSelectedCategory(initialCategory);
+      initialCategoryApplied.current = true;
+      onCategoryApplied?.();
+    }
+  }, [initialCategory, onCategoryApplied]);
 
   const filteredSkills = skills.filter(skill => {
     const matchesSearch = skill.name.toLowerCase().includes(search.toLowerCase()) ||
