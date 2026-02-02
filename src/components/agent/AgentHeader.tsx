@@ -1,11 +1,18 @@
 import { motion } from 'framer-motion';
-import { ArrowLeft, Folder, Zap, MessageSquare, Sparkles } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { Folder, Zap, MessageSquare, Sparkles } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { StatusIndicator } from '@/components/motion/StatusIndicator';
 import { AnimatedCounter } from '@/components/motion/AnimatedCounter';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import {
+  Breadcrumb,
+  BreadcrumbList,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from '@/components/ui/breadcrumb';
 import type { Agent } from '@/types/openclaw';
 import { cn } from '@/lib/utils';
 
@@ -26,8 +33,6 @@ const roleLabels = {
 };
 
 export function AgentHeader({ agent }: AgentHeaderProps) {
-  const navigate = useNavigate();
-
   return (
     <motion.div
       className="relative overflow-hidden"
@@ -39,27 +44,32 @@ export function AgentHeader({ agent }: AgentHeaderProps) {
       <div className="absolute inset-0 bg-gradient-to-br from-secondary/50 via-background to-background" />
       
       <div className="relative px-6 py-8">
-        {/* Back Navigation */}
+        {/* Breadcrumb Navigation */}
         <motion.div
           initial={{ opacity: 0, x: -20 }}
           animate={{ opacity: 1, x: 0 }}
           transition={{ delay: 0.1 }}
+          className="mb-6"
         >
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => navigate('/')}
-            className="group mb-6 -ml-2"
-          >
-            <motion.span
-              className="flex items-center gap-2"
-              whileHover={{ x: -4 }}
-              transition={{ type: 'spring', stiffness: 400 }}
-            >
-              <ArrowLeft className="h-4 w-4" />
-              Back to Dashboard
-            </motion.span>
-          </Button>
+          <Breadcrumb>
+            <BreadcrumbList>
+              <BreadcrumbItem>
+                <BreadcrumbLink asChild>
+                  <Link to="/">Dashboard</Link>
+                </BreadcrumbLink>
+              </BreadcrumbItem>
+              <BreadcrumbSeparator />
+              <BreadcrumbItem>
+                <BreadcrumbLink asChild>
+                  <Link to="/">Agents</Link>
+                </BreadcrumbLink>
+              </BreadcrumbItem>
+              <BreadcrumbSeparator />
+              <BreadcrumbItem>
+                <BreadcrumbPage>{agent.identity.name}</BreadcrumbPage>
+              </BreadcrumbItem>
+            </BreadcrumbList>
+          </Breadcrumb>
         </motion.div>
 
         {/* Agent Identity */}
