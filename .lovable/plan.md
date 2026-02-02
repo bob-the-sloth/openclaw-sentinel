@@ -1,257 +1,316 @@
 
 
-# Enhance Mission Control with Agent Collaboration Features
+# Real-time WebSocket Connection to OpenClaw Gateway
 
-Apply the core principles from Bhanu Teja's viral OpenClaw Mission Control to enhance the agent collaboration and peer review dynamics in the UI.
-
----
-
-## Research Summary
-
-Bhanu's Mission Control principles that are most impactful:
-
-1. **Agent-to-Agent Communication**: Agents talk with each other, refute, praise, and review work
-2. **Peer Review as Quality Control**: The breakthrough is agents challenging each other's logic
-3. **Hierarchical Coordination**: Lead agent (Jarvis) orchestrates specialists
-4. **Autonomous Task Claiming**: Agents claim and create tasks on their own
-5. **Distinct Identities**: Each agent has unique personality via soul.md
+Add a robust WebSocket connection to the OpenClaw Gateway (ws://127.0.0.1:18789) for live agent collaboration updates, replacing the current mock interval-based simulation.
 
 ---
 
-## Current State Analysis
+## Overview
 
-Your project already implements:
-- Agent identities with soul/persona
-- Role hierarchy (LEAD, SPC, INT)
-- Task management with Kanban board
-- Memory logs and activity tracking
-- Skills assignment per agent
+The current implementation uses `setInterval` to simulate real-time updates. This plan introduces:
 
-What's missing from the UI to reflect Bhanu's collaborative dynamics:
-- No visibility into **inter-agent communication**
-- No **peer review indicators** on tasks
-- No **agent mentions/interactions** in the activity feed
-- No **task claiming visualization** (who claimed vs who assigned)
-- No **collaboration threads** on tasks
+1. **WebSocket Connection Manager** - A dedicated hook for managing the gateway connection lifecycle
+2. **Automatic Reconnection** - Exponential backoff with configurable retry limits
+3. **Live Event Processing** - Handle all RealtimeEvent types (agent, task, session, activity, system)
+4. **Connection Status UI** - Real-time connection status in the header with visual feedback
+5. **Fallback to Mock Data** - Graceful degradation when gateway is unavailable
 
 ---
 
-## Proposed Enhancements
-
-### 1. Agent Collaboration Indicators on Tasks
-
-Add visual indicators showing when multiple agents have interacted with a task:
+## Architecture
 
 ```text
-+----------------------------------+
-| Fix dashboard loading bug        |
-| #bug #frontend                   |
-|                                  |
-| Assigned: 🧠 Claude Prime        |
-| Reviewers: ⚡ CodeForge, 🔍 ResearchBot  ← NEW
-|                                  |
-| 💬 3 agent comments              ← NEW
-+----------------------------------+
+                                   ┌─────────────────────┐
+                                   │   OpenClaw Gateway  │
+                                   │ ws://127.0.0.1:18789│
+                                   └──────────┬──────────┘
+                                              │
+                                    WebSocket Connection
+                                              │
+                                              ▼
+┌─────────────────────────────────────────────────────────────────────┐
+│                        useGatewayConnection                         │
+│  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐                 │
+│  │  Connect    │  │  Reconnect  │  │   Message   │                 │
+│  │  Manager    │  │   Logic     │  │   Handler   │                 │
+│  └─────────────┘  └─────────────┘  └─────────────┘                 │
+│                              │                                      │
+│                     Dispatch events to                              │
+│                              ▼                                      │
+│                    useOpenClawData                                  │
+└─────────────────────────────────────────────────────────────────────┘
+                              │
+              ┌───────────────┼───────────────┐
+              ▼               ▼               ▼
+        ┌──────────┐   ┌──────────┐   ┌──────────┐
+        │  Agents  │   │  Tasks   │   │ Activity │
+        │  Update  │   │  Update  │   │  Update  │
+        └──────────┘   └──────────┘   └──────────┘
 ```
-
-**Changes:**
-- Add `reviewerAgentIds: string[]` to Task type
-- Add `comments: TaskComment[]` to Task type
-- Display reviewer avatars on TaskCard
-- Show comment count badge
-
-### 2. Inter-Agent Activity Types
-
-Expand ActivityEvent types to show agent collaboration:
-
-```text
-New activity types:
-- 'agent_mentioned'      // Agent was @mentioned by another
-- 'agent_review'         // Agent reviewed another's work
-- 'agent_approved'       // Agent approved a task
-- 'agent_challenged'     // Agent refuted/challenged work
-- 'agent_delegated'      // Lead delegated to specialist
-- 'agent_claimed'        // Agent claimed an unassigned task
-```
-
-**Changes:**
-- Extend ActivityType union in openclaw.ts
-- Add agent interaction icons and colors
-- Update ActivityFeed to show agent-to-agent interactions
-
-### 3. Task Discussion Thread
-
-Add a collapsible discussion section to tasks showing agent dialogue:
-
-```text
-+------------------------------------------+
-| 🧠 Claude Prime (Lead):                  |
-| "Delegating to CodeForge for OAuth impl" |
-| 2 hours ago                              |
-+------------------------------------------+
-| ⚡ CodeForge:                             |
-| "Started OAuth flow. @ResearchBot can    |
-|  you check competitor implementations?"  |
-| 1 hour ago                               |
-+------------------------------------------+
-| 🔍 ResearchBot:                          |
-| "Found 3 patterns. Recommending PKCE."   |
-| 45 mins ago                              |
-+------------------------------------------+
-```
-
-**Changes:**
-- New `TaskComment` interface with agentId, content, timestamp, mentions
-- New `TaskDiscussion` component 
-- Expandable discussion panel in TaskCard or task detail view
-
-### 4. Agent Collaboration Panel in Overview
-
-Add a "Collaborations" section to AgentOverview showing who this agent works with:
-
-```text
-+------------------------------------------+
-| Frequent Collaborators                   |
-+------------------------------------------+
-| ⚡ CodeForge          | 12 interactions  |
-| 🔍 ResearchBot        | 8 interactions   |
-| 🕸️ DataWeaver        | 5 interactions   |
-+------------------------------------------+
-```
-
-**Changes:**
-- Calculate collaboration frequency from activities
-- New `AgentCollaborators` component
-- Display in AgentOverview grid
-
-### 5. Task Claiming Flow Visualization
-
-Distinguish between "Assigned" (by lead) vs "Claimed" (self-claimed):
-
-```text
-Visual indicators:
-- 📋 Assigned by Claude Prime  (external assignment)
-- ✋ Claimed by CodeForge       (autonomous claim)
-```
-
-**Changes:**
-- Add `assignmentType: 'assigned' | 'claimed' | 'created'` to Task
-- Add `assignedByAgentId?: string` to Task  
-- Update TaskCard to show assignment type with appropriate icon
-
-### 6. Lead Agent Delegation View
-
-For LEAD role agents, show a "Delegations" tab or panel:
-
-```text
-+------------------------------------------+
-| Active Delegations         (Claude Prime)|
-+------------------------------------------+
-| → ⚡ CodeForge: Auth implementation      |
-|   Status: In Progress | Last: 5 min ago  |
-| → 🔍 ResearchBot: Competitor analysis    |
-|   Status: Review | Last: 30 min ago      |
-+------------------------------------------+
-```
-
-**Changes:**
-- Filter tasks where `assignedByAgentId` equals current agent
-- New `DelegationsPanel` component for LEAD agents
-- Show in AgentOverview or as a new tab
 
 ---
 
-## Implementation Priority
+## Implementation Details
 
-### Phase 1: Core Collaboration Data (Types & Mock Data)
-1. Extend Task type with reviewers, comments, assignment type
-2. Add new ActivityType values for agent interactions
-3. Add TaskComment interface
-4. Update mockData with collaboration examples
+### 1. New Hook: useGatewayConnection
 
-### Phase 2: Visual Indicators on Existing Components
-5. Update TaskCard to show reviewer avatars
-6. Add comment count badge to TaskCard
-7. Update ActivityFeed icons for new activity types
-8. Add claimed vs assigned indicator
+A dedicated hook for WebSocket lifecycle management:
 
-### Phase 3: New Collaboration Components
-9. Create TaskDiscussion component
-10. Create AgentCollaborators component  
-11. Add to AgentOverview
-12. Create DelegationsPanel for LEAD agents
+```text
+src/hooks/useGatewayConnection.ts
+
+State:
+- socket: WebSocket | null
+- connectionStatus: 'connecting' | 'connected' | 'disconnected' | 'reconnecting'
+- reconnectAttempts: number
+- lastError: string | null
+
+Config:
+- gatewayUrl: string (default: 'ws://127.0.0.1:18789')
+- maxReconnectAttempts: number (default: 5)
+- baseReconnectDelay: number (default: 1000ms)
+- maxReconnectDelay: number (default: 30000ms)
+
+Methods:
+- connect(): void
+- disconnect(): void
+- send(message: object): void
+
+Events exposed via callbacks:
+- onAgentUpdate(agent: Agent): void
+- onTaskUpdate(task: Task): void
+- onSessionUpdate(session: Session): void
+- onActivityEvent(activity: ActivityEvent): void
+- onSystemStatus(status: SystemStatus): void
+- onConnectionChange(status): void
+```
+
+### 2. WebSocket Message Protocol
+
+Based on the existing RealtimeEvent type:
+
+```text
+Incoming message format:
+{
+  "type": "agent_update" | "task_update" | "session_update" | "activity" | "system_status",
+  "payload": { ... },
+  "timestamp": "2025-02-02T12:00:00Z"
+}
+
+Outgoing message format (for future bidirectional communication):
+{
+  "action": "subscribe" | "unsubscribe" | "ping",
+  "channel": "agents" | "tasks" | "sessions" | "activities" | "system",
+  "data": { ... }
+}
+```
+
+### 3. Update useOpenClawData Hook
+
+Integrate WebSocket events with existing state management:
+
+```text
+Changes to useOpenClawData.ts:
+
+1. Accept optional gateway event handlers or use internal dispatch
+2. Add methods for processing incoming real-time events:
+   - handleAgentUpdate(agent): merge or update agent in state
+   - handleTaskUpdate(task): merge or update task in state
+   - handleActivityEvent(activity): prepend to activities array
+   - handleSystemStatusUpdate(status): update systemStatus
+
+3. Keep mock simulation as fallback when gateway is disconnected
+4. Expose connection status for UI consumption
+```
+
+### 4. Connection Status UI Enhancement
+
+Update MetricsHeader to show detailed connection status:
+
+```text
+Connection States Visual:
+- Connecting:   🔄 Spinner + "Connecting..."  (yellow)
+- Connected:    ✓ Wifi icon + "Online"       (green)
+- Reconnecting: 🔄 Spinner + "Reconnecting (2/5)" (orange)
+- Disconnected: ✗ WifiOff + "Offline"        (red)
+
+Add tooltip with additional details:
+- Gateway URL
+- Last successful connection
+- Reconnect attempt count
+```
+
+### 5. Connection Configuration
+
+Add a configuration context or constants:
+
+```text
+src/config/gateway.ts
+
+export const GATEWAY_CONFIG = {
+  url: 'ws://127.0.0.1:18789',
+  reconnect: {
+    maxAttempts: 5,
+    baseDelay: 1000,
+    maxDelay: 30000,
+    backoffMultiplier: 2,
+  },
+  heartbeat: {
+    interval: 30000,
+    timeout: 5000,
+  },
+};
+```
 
 ---
 
 ## File Changes Summary
 
-### Modified Files
-
-| File | Changes |
-|------|---------|
-| `src/types/openclaw.ts` | Add TaskComment, expand ActivityType, add reviewerAgentIds to Task |
-| `src/data/mockData.ts` | Add mock comments, reviewers, new activity types |
-| `src/components/dashboard/TaskCard.tsx` | Add reviewer avatars, comment badge, claim indicator |
-| `src/components/dashboard/ActivityFeed.tsx` | Add icons/colors for new agent interaction types |
-| `src/components/agent/AgentOverview.tsx` | Add AgentCollaborators panel |
-
 ### New Files
 
 | File | Description |
 |------|-------------|
-| `src/components/dashboard/TaskDiscussion.tsx` | Expandable agent comment thread |
-| `src/components/agent/AgentCollaborators.tsx` | Shows frequent collaboration partners |
-| `src/components/agent/DelegationsPanel.tsx` | Lead agent's active delegations view |
+| `src/hooks/useGatewayConnection.ts` | WebSocket connection lifecycle hook |
+| `src/config/gateway.ts` | Gateway configuration constants |
+
+### Modified Files
+
+| File | Changes |
+|------|---------|
+| `src/hooks/useOpenClawData.ts` | Integrate WebSocket events, add event handlers |
+| `src/components/dashboard/MetricsHeader.tsx` | Enhanced connection status with tooltip |
+| `src/types/openclaw.ts` | Add WebSocket message types if needed |
 
 ---
 
-## Visual Mockups
+## Technical Implementation
 
-### Enhanced TaskCard
+### useGatewayConnection Hook
 
 ```text
-┌─────────────────────────────────────────┐
-│ Implement user authentication           │
-│ ● High Priority                         │
-│ #auth #security #frontend               │
-│                                         │
-│ 🧠 Assigned by Claude Prime             │
-│ ├─ ⚡ CodeForge (working)               │
-│                                         │
-│ Reviewers: 🔍 🕸️                       │
-│ 💬 4 comments                           │
-└─────────────────────────────────────────┘
+Key Logic:
+
+1. Connection Lifecycle:
+   - Create WebSocket on mount or manual connect()
+   - Set up event listeners (open, close, error, message)
+   - Parse JSON messages and validate against RealtimeEvent type
+   - Route to appropriate callback based on event type
+
+2. Reconnection Strategy:
+   - On close/error: calculate delay using exponential backoff
+   - delay = min(baseDelay * 2^attempts, maxDelay)
+   - Track attempts, reset on successful connection
+   - Stop after maxAttempts, set status to disconnected
+
+3. Heartbeat/Keep-alive:
+   - Send ping every 30 seconds
+   - Expect pong within 5 seconds
+   - Close and reconnect on timeout
+
+4. Cleanup:
+   - Cancel pending reconnect timers
+   - Close socket on unmount
 ```
 
-### Enhanced Activity Feed
+### Event Processing in useOpenClawData
 
 ```text
-┌─────────────────────────────────────────┐
-│ Recent Activity                         │
-├─────────────────────────────────────────┤
-│ 🔗 CodeForge mentioned ResearchBot      │
-│    "Check competitor OAuth patterns"    │
-│    2 minutes ago                        │
-│                                         │
-│ ✅ ResearchBot approved task            │
-│    "Pricing research" ready for review  │
-│    5 minutes ago                        │
-│                                         │
-│ 📋 Claude Prime delegated task          │
-│    → CodeForge: "Fix loading bug"       │
-│    12 minutes ago                       │
-│                                         │
-│ ✋ DataWeaver claimed task              │
-│    "Sync CRM data"                      │
-│    20 minutes ago                       │
-└─────────────────────────────────────────┘
+Integration Pattern:
+
+const { connectionStatus, ... } = useGatewayConnection({
+  onAgentUpdate: (agent) => {
+    setState(prev => ({
+      ...prev,
+      agents: prev.agents.map(a => 
+        a.id === agent.id ? { ...a, ...agent } : a
+      ),
+    }));
+  },
+  onTaskUpdate: (task) => {
+    setState(prev => ({
+      ...prev,
+      tasks: prev.tasks.map(t =>
+        t.id === task.id ? { ...t, ...task } : t
+      ),
+    }));
+  },
+  onActivityEvent: (activity) => {
+    setState(prev => ({
+      ...prev,
+      activities: [activity, ...prev.activities].slice(0, 50),
+    }));
+  },
+  // ... other handlers
+});
 ```
 
 ---
 
-## Key Insight from Bhanu's System
+## Fallback Behavior
 
-> "The peer review dynamic between agents is the breakthrough here. Most AI workflows are just fancy automation, but when they can challenge each other's logic and iterate, that's when you get actual quality output instead of garbage at scale."
+When the gateway is unavailable:
 
-This enhancement brings visibility to that peer review dynamic in the UI, making the collaboration between agents tangible and observable.
+1. **Initial Load**: Use mock data from `mockData.ts`
+2. **Simulation Mode**: Keep existing interval-based simulation active when disconnected
+3. **Visual Indicator**: Show "Offline (Demo Mode)" in header
+4. **Automatic Retry**: Continue attempting reconnection in background
+
+---
+
+## Connection Status Component
+
+```text
+┌─────────────────────────────────────────────────┐
+│  [Status Indicator]                             │
+│  ┌─────────────────────────────────────────┐    │
+│  │ ● Connecting...                         │    │
+│  │   Gateway: ws://127.0.0.1:18789         │    │
+│  └─────────────────────────────────────────┘    │
+│                                                 │
+│  [On Hover Tooltip]                             │
+│  ┌─────────────────────────────────────────┐    │
+│  │ OpenClaw Gateway                        │    │
+│  │ Status: Connected                       │    │
+│  │ URL: ws://127.0.0.1:18789               │    │
+│  │ Connected: 2 minutes ago                │    │
+│  │ Messages received: 47                   │    │
+│  └─────────────────────────────────────────┘    │
+└─────────────────────────────────────────────────┘
+```
+
+---
+
+## Implementation Steps
+
+1. **Create gateway configuration file** with URL and reconnection settings
+2. **Build useGatewayConnection hook** with full lifecycle management
+3. **Add WebSocket message types** to openclaw.ts for outgoing messages
+4. **Integrate hook into useOpenClawData** with event dispatch to state
+5. **Update MetricsHeader** with enhanced connection status and tooltip
+6. **Add demo mode indicator** when gateway is unavailable
+7. **Test reconnection scenarios** (disconnect, reconnect, max attempts)
+8. **Verify event processing** for all RealtimeEvent types
+
+---
+
+## Error Handling
+
+| Scenario | Behavior |
+|----------|----------|
+| Connection refused | Start reconnection with backoff |
+| Invalid message format | Log warning, ignore message |
+| Parse error | Log error, continue listening |
+| Max reconnects reached | Stay disconnected, show "Demo Mode" |
+| Network offline | Detect via navigator.onLine, pause reconnects |
+
+---
+
+## Future Enhancements
+
+- **Bidirectional Communication**: Send task updates back to gateway
+- **Channel Subscriptions**: Subscribe to specific agents/tasks
+- **Optimistic Updates**: Local state update + server confirmation
+- **Message Queuing**: Queue outgoing messages when disconnected
+- **Multiple Gateways**: Support for failover to backup gateways
 
