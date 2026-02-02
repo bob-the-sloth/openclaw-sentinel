@@ -1,14 +1,14 @@
 
 
-# Quick-Add Task Input for Kanban Board
+# Delete Tasks from Kanban Board
 
-Add the ability to create new tasks directly from each Kanban column with a quick-add input field that expands on click, allowing fast task creation without leaving the board.
+Add a delete button that appears on hover for each task card, allowing users to quickly remove tasks from the Kanban board.
 
 ---
 
 ## Overview
 
-Each Kanban column will have a "+" button at the bottom that expands into an inline input form. Users can quickly type a task title and press Enter to create the task directly in that column. The form will collapse after creation or on blur, keeping the interface clean.
+Each task card will display a subtle trash/delete icon button in the top-right corner when hovered. Clicking the button will remove the task from the board with a smooth exit animation. A confirmation is not required for quick deletion flow, but the action will be logged to the activity feed.
 
 ---
 
@@ -16,201 +16,185 @@ Each Kanban column will have a "+" button at the bottom that expands into an inl
 
 ### Interaction Flow
 
-1. User sees a subtle "+ Add task" button at the bottom of each column
-2. Clicking expands an inline input field with placeholder "Task title..."
-3. User types task title and presses Enter (or clicks a submit button)
-4. Task is created in that column with default values
-5. Input clears and stays open for rapid multi-task entry
-6. Clicking outside or pressing Escape collapses the input
+1. User hovers over a task card
+2. A delete button (X or trash icon) fades in at the top-right corner
+3. Clicking the button immediately removes the task
+4. Task fades out with a brief animation
+5. Activity feed shows "Task deleted" event
 
 ### Visual Design
 
-- Collapsed: Ghost button with Plus icon, matches column style
-- Expanded: Compact input with subtle border, auto-focused
-- Submit via Enter key or small button
-- Cancel via Escape or clicking outside
-- Success: Brief animation as new task appears at bottom of column
+- **Button Position**: Top-right corner, overlapping the card edge slightly
+- **Icon**: X icon (simple and clear) or Trash2 icon
+- **Style**: Small, circular button with destructive hover state
+- **Animation**: Fade in on card hover, scale on button hover
 
 ---
 
 ## Technical Implementation
 
-### 1. Create `addTask` Function in Data Hook
+### 1. Add `deleteTask` Function to Data Hook
 
-Add a new function to `useOpenClawData.ts` that creates a task:
+Create a new function in `useOpenClawData.ts`:
 
 ```text
-const addTask = useCallback((title: string, status: TaskStatus) => {
-  const newTask: Task = {
-    id: `task-${Date.now()}`,
-    title: title.trim(),
-    description: '',
-    status,
-    priority: 'medium',
-    tags: [],
-    createdAt: new Date(),
-    updatedAt: new Date(),
-    order: calculateMaxOrder(status) + 1,
-  };
-  
-  setState(prev => ({
-    ...prev,
-    tasks: [...prev.tasks, newTask],
-    activities: [createActivity, ...prev.activities],
-    systemStatus: { ...prev.systemStatus, tasksInQueue: ... },
-  }));
+const deleteTask = useCallback((taskId: string) => {
+  setState(prev => {
+    const task = prev.tasks.find(t => t.id === taskId);
+    if (!task) return prev;
+
+    const newActivity: ActivityEvent = {
+      id: `activity-${Date.now()}`,
+      type: 'task_updated',
+      title: 'Task deleted',
+      description: `"${task.title}" was removed`,
+      timestamp: new Date(),
+    };
+
+    return {
+      ...prev,
+      tasks: prev.tasks.filter(t => t.id !== taskId),
+      activities: [newActivity, ...prev.activities].slice(0, 50),
+      systemStatus: {
+        ...prev.systemStatus,
+        tasksInQueue: prev.tasks.filter(t => 
+          t.id !== taskId && t.status !== 'DONE'
+        ).length,
+      },
+    };
+  });
 }, []);
 ```
 
-### 2. Create `QuickAddTask` Component
+### 2. Update TaskCard Component
 
-New component for the inline task creation form:
-
-```text
-src/components/dashboard/QuickAddTask.tsx
-
-Props:
-- status: TaskStatus (which column to add to)
-- onAddTask: (title: string, status: TaskStatus) => void
-
-State:
-- isExpanded: boolean (show input or button)
-- title: string (input value)
-
-Features:
-- Collapsible input field
-- Auto-focus when expanded
-- Enter to submit, Escape to cancel
-- Click-outside to collapse
-- Input validation (non-empty title)
-- Animated expand/collapse with framer-motion
-```
-
-### 3. Update `KanbanColumn` Component
-
-Add the QuickAddTask component at the bottom of each column:
+Add a delete button that appears on hover:
 
 ```text
-<div className="flex-1 space-y-2 overflow-y-auto ...">
-  <SortableContext ...>
-    {tasks.map(...)}
-  </SortableContext>
-  
-  {/* Empty state if no tasks */}
-  
-  {/* Quick add input */}
-  <QuickAddTask status={status} onAddTask={onAddTask} />
-</div>
+// Add to TaskCard props
+onDelete?: (taskId: string) => void;
+
+// Add button in top-right corner (inside the card)
+{onDelete && (
+  <button
+    onClick={(e) => {
+      e.stopPropagation(); // Prevent drag activation
+      onDelete(task.id);
+    }}
+    className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 
+               p-1 rounded-full bg-destructive/10 hover:bg-destructive/20 
+               text-destructive transition-all duration-200"
+  >
+    <X className="h-3.5 w-3.5" />
+  </button>
+)}
 ```
 
-### 4. Wire Props Through Components
+Key considerations:
+- Use `e.stopPropagation()` to prevent the click from triggering drag
+- Only render when `onDelete` is provided (not in DragOverlay)
+- Position absolute in top-right corner
+- Fade in/out with opacity transition
 
-Pass the new `addTask` function through the component tree:
+### 3. Update SortableTaskCard Component
+
+Pass the `onDelete` prop through to TaskCard:
+
+```text
+interface SortableTaskCardProps {
+  task: Task;
+  agent?: Agent;
+  onDelete?: (taskId: string) => void;
+}
+
+// Pass to TaskCard
+<TaskCard 
+  task={task} 
+  agent={agent} 
+  isDragging={isDragging}
+  onDelete={onDelete}
+/>
+```
+
+### 4. Wire Props Through Component Tree
+
+Update the prop flow:
 
 ```text
 Dashboard
-  └─ MissionQueue (onAddTask prop)
-       └─ KanbanColumn (onAddTask prop)
-            └─ QuickAddTask (calls onAddTask)
+  └─ MissionQueue (onDeleteTask prop)
+       └─ KanbanColumn (onDeleteTask prop)
+            └─ SortableTaskCard (onDelete prop)
+                 └─ TaskCard (onDelete prop)
 ```
-
----
-
-## Component Design: QuickAddTask
-
-### Collapsed State (Button)
-
-```text
-┌─────────────────────────────────────┐
-│  + Add task                         │
-└─────────────────────────────────────┘
-```
-
-- Ghost button with subtle dashed border
-- Plus icon + "Add task" text
-- Matches the "No tasks" empty state styling
-
-### Expanded State (Input)
-
-```text
-┌─────────────────────────────────────┐
-│ [Enter task title...              ] │
-└─────────────────────────────────────┘
-```
-
-- Input with placeholder
-- Auto-focused on expand
-- Submits on Enter
-- Optional small submit icon button
-
-### Animation
-
-- AnimatePresence for smooth expand/collapse
-- Height animation from 0 to full
-- Opacity fade for content
-- Focus ring on input
 
 ---
 
 ## File Changes
 
-### New Files
-
-| File | Description |
-|------|-------------|
-| `src/components/dashboard/QuickAddTask.tsx` | Collapsible quick-add input component |
-
 ### Modified Files
 
 | File | Changes |
 |------|---------|
-| `src/hooks/useOpenClawData.ts` | Add `addTask` function |
-| `src/components/dashboard/Dashboard.tsx` | Pass `addTask` to MissionQueue |
-| `src/components/dashboard/MissionQueue.tsx` | Accept `onAddTask` prop, pass to columns |
-| `src/components/dashboard/KanbanColumn.tsx` | Accept `onAddTask` prop, render QuickAddTask |
+| `src/hooks/useOpenClawData.ts` | Add `deleteTask` function |
+| `src/components/dashboard/TaskCard.tsx` | Add delete button with hover visibility |
+| `src/components/dashboard/SortableTaskCard.tsx` | Accept and pass `onDelete` prop |
+| `src/components/dashboard/KanbanColumn.tsx` | Accept and pass `onDeleteTask` prop |
+| `src/components/dashboard/MissionQueue.tsx` | Accept and pass `onDeleteTask` prop |
+| `src/components/dashboard/Dashboard.tsx` | Pass `deleteTask` to MissionQueue |
 
 ---
 
-## Input Validation
+## Preventing Drag Conflicts
 
-Following security best practices:
+The delete button must not interfere with drag-and-drop:
 
-- Trim whitespace from input
-- Require non-empty title (minimum 1 character after trim)
-- Maximum title length: 200 characters
-- Sanitize input (no HTML allowed in title)
-- Display inline error for empty submission attempts
+1. **`stopPropagation()`**: Prevents click from bubbling to drag listeners
+2. **Pointer events**: Button has full pointer events while card is draggable
+3. **Not in overlay**: Delete button is hidden in DragOverlay (isOverlay prop)
+
+---
+
+## Animation Details
+
+### Delete Button
+
+- **Enter**: `opacity-0 → opacity-100` over 150ms on group hover
+- **Hover**: Scale up slightly, darker background
+
+### Card Exit (optional enhancement)
+
+Using framer-motion's AnimatePresence if desired:
+- **Exit**: `opacity: 0, scale: 0.95, height: 0` over 200ms
+
+For simplicity, initial implementation will use instant removal. Exit animation can be added as a future enhancement.
 
 ---
 
 ## Activity Feed Integration
 
-When a task is created, add an activity event:
+When a task is deleted, log an activity event:
 
 ```text
 {
-  type: 'task_created',
-  title: 'New task created',
-  description: '"Task title" added to Inbox'
+  type: 'task_updated',
+  title: 'Task deleted',
+  description: '"Task title" was removed',
+  timestamp: new Date()
 }
 ```
 
----
-
-## Keyboard Shortcuts
-
-- **Enter**: Submit task (if title is non-empty)
-- **Escape**: Cancel and collapse input
-- **Tab**: Move focus (natural browser behavior)
+Note: Using `task_updated` type since there's no dedicated `task_deleted` type in the current ActivityType union.
 
 ---
 
 ## Implementation Steps
 
-1. Add `addTask` function to `useOpenClawData` hook with validation
-2. Create `QuickAddTask` component with collapsible input
-3. Update `KanbanColumn` to include QuickAddTask at bottom
-4. Wire props through MissionQueue and Dashboard
-5. Add animations for expand/collapse
-6. Test keyboard navigation and edge cases
+1. Add `deleteTask` function to `useOpenClawData` hook
+2. Update `TaskCard` with delete button and `onDelete` prop
+3. Update `SortableTaskCard` to pass `onDelete` prop
+4. Update `KanbanColumn` to accept and pass `onDeleteTask`
+5. Update `MissionQueue` to accept and pass `onDeleteTask`
+6. Wire `deleteTask` from Dashboard to MissionQueue
+7. Test that delete works without triggering drag
 
