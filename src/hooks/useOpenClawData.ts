@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from 'react';
-import type { Agent, Task, ActivityEvent, SystemStatus, Skill, ActivityType } from '@/types/openclaw';
+import { arrayMove } from '@dnd-kit/sortable';
+import type { Agent, Task, ActivityEvent, SystemStatus, Skill, ActivityType, TaskStatus } from '@/types/openclaw';
 import {
   mockAgents,
   mockTasks,
@@ -106,6 +107,12 @@ export function useOpenClawData() {
       const task = prev.tasks.find(t => t.id === taskId);
       if (!task) return prev;
 
+      // Assign order at end of new column
+      const tasksInNewColumn = prev.tasks.filter(t => t.status === newStatus && t.id !== taskId);
+      const maxOrder = tasksInNewColumn.length > 0 
+        ? Math.max(...tasksInNewColumn.map(t => t.order)) + 1 
+        : 0;
+
       const newActivity: ActivityEvent = {
         id: `activity-${Date.now()}`,
         type: 'task_updated',
@@ -118,7 +125,7 @@ export function useOpenClawData() {
       return {
         ...prev,
         tasks: prev.tasks.map(t =>
-          t.id === taskId ? { ...t, status: newStatus, updatedAt: new Date() } : t
+          t.id === taskId ? { ...t, status: newStatus, order: maxOrder, updatedAt: new Date() } : t
         ),
         activities: [newActivity, ...prev.activities].slice(0, 50),
         systemStatus: {
@@ -131,9 +138,57 @@ export function useOpenClawData() {
     });
   }, []);
 
+  const reorderTasks = useCallback((activeId: string, overId: string, status: TaskStatus) => {
+    setState(prev => {
+      // Get tasks in this column, sorted by order
+      const columnTasks = prev.tasks
+        .filter(t => t.status === status)
+        .sort((a, b) => a.order - b.order);
+
+      const oldIndex = columnTasks.findIndex(t => t.id === activeId);
+      const newIndex = columnTasks.findIndex(t => t.id === overId);
+
+      if (oldIndex === -1 || newIndex === -1 || oldIndex === newIndex) {
+        return prev;
+      }
+
+      // Reorder the column tasks
+      const reorderedColumnTasks = arrayMove(columnTasks, oldIndex, newIndex);
+
+      // Reassign sequential order values
+      const updatedIds = new Map<string, number>();
+      reorderedColumnTasks.forEach((task, index) => {
+        updatedIds.set(task.id, index);
+      });
+
+      const activeTask = prev.tasks.find(t => t.id === activeId);
+
+      const newActivity: ActivityEvent = {
+        id: `activity-${Date.now()}`,
+        type: 'task_updated',
+        agentId: activeTask?.assignedAgentId,
+        title: 'Task reordered',
+        description: `"${activeTask?.title}" moved in ${status.replace('_', ' ')} column`,
+        timestamp: new Date(),
+      };
+
+      return {
+        ...prev,
+        tasks: prev.tasks.map(t => {
+          if (updatedIds.has(t.id)) {
+            return { ...t, order: updatedIds.get(t.id)!, updatedAt: new Date() };
+          }
+          return t;
+        }),
+        activities: [newActivity, ...prev.activities].slice(0, 50),
+      };
+    });
+  }, []);
+
   return {
     ...state,
     toggleSkill,
     updateTaskStatus,
+    reorderTasks,
   };
 }

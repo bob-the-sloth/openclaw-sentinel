@@ -21,6 +21,7 @@ interface MissionQueueProps {
   tasks: Task[];
   agents: Agent[];
   onUpdateTaskStatus: (taskId: string, status: TaskStatus) => void;
+  onReorderTasks: (activeId: string, overId: string, status: TaskStatus) => void;
 }
 
 const statusColumns: { id: TaskStatus; label: string; color: string }[] = [
@@ -31,7 +32,7 @@ const statusColumns: { id: TaskStatus; label: string; color: string }[] = [
   { id: 'DONE', label: 'Done', color: 'bg-status-working/10' },
 ];
 
-export function MissionQueue({ tasks, agents, onUpdateTaskStatus }: MissionQueueProps) {
+export function MissionQueue({ tasks, agents, onUpdateTaskStatus, onReorderTasks }: MissionQueueProps) {
   const [activeId, setActiveId] = useState<string | null>(null);
 
   const sensors = useSensors(
@@ -45,7 +46,9 @@ export function MissionQueue({ tasks, agents, onUpdateTaskStatus }: MissionQueue
 
   const tasksByStatus = useMemo(() => {
     return statusColumns.reduce((acc, col) => {
-      acc[col.id] = tasks.filter(t => t.status === col.id);
+      acc[col.id] = tasks
+        .filter(t => t.status === col.id)
+        .sort((a, b) => a.order - b.order);
       return acc;
     }, {} as Record<TaskStatus, Task[]>);
   }, [tasks]);
@@ -98,15 +101,20 @@ export function MissionQueue({ tasks, agents, onUpdateTaskStatus }: MissionQueue
     const activeTaskId = active.id as string;
     const overId = over.id as string;
 
-    // Final column determination
+    // Determine columns
+    const activeColumn = findColumn(activeTaskId);
     const isOverColumn = statusColumns.some(col => col.id === overId);
     const targetColumn = isOverColumn ? overId as TaskStatus : findColumn(overId);
 
-    if (targetColumn) {
-      const currentColumn = findColumn(activeTaskId);
-      if (currentColumn !== targetColumn) {
-        onUpdateTaskStatus(activeTaskId, targetColumn);
-      }
+    if (!activeColumn || !targetColumn) return;
+
+    // Within-column reorder
+    if (activeColumn === targetColumn && !isOverColumn && activeTaskId !== overId) {
+      onReorderTasks(activeTaskId, overId, activeColumn);
+    }
+    // Cross-column move (already handled in onDragOver, but ensure final state)
+    else if (activeColumn !== targetColumn) {
+      onUpdateTaskStatus(activeTaskId, targetColumn);
     }
   };
 
