@@ -1,245 +1,270 @@
 
 
-# Undo Delete Task with Toast Notification
+# Add Comprehensive Agent Details View
 
-Add the ability to undo task deletion via a toast notification, ensuring that if undone quickly, the activity feed is not affected.
+Enhance the Agent Detail page to display all relevant information about an agent, including assigned tasks, skills breakdown, agent-specific activity history, and detailed statistics.
 
 ---
 
 ## Overview
 
-When a user deletes a task, instead of immediately removing it permanently, the system will:
-1. Remove the task from the visible list (appears deleted)
-2. Show a toast notification with "Undo" button
-3. If user clicks Undo quickly, restore the task without logging any activity
-4. If the toast times out, the deletion becomes permanent and the activity is logged
-
-This "soft delete" approach ensures a clean undo experience without polluting the activity feed.
+The current Agent Detail page shows Soul, Memory, and Sessions tabs. This enhancement adds an **Overview** tab as the default view that consolidates all key agent information in one place, plus improves the existing tabs with additional context.
 
 ---
 
-## Technical Approach
+## New Features
 
-### Strategy: Delayed Activity Logging
+### 1. New "Overview" Tab (Default)
 
-Rather than logging the deletion immediately and then logging a "restored" event on undo (which clutters the feed), we delay logging the deletion until the undo window closes:
+A comprehensive dashboard-style view showing all key agent information at a glance:
 
-1. **Delete**: Remove task from array, store in pending deletion state
-2. **Show Toast**: Display toast with 5-second undo window
-3. **Undo Path**: Restore task from pending state, clear pending, dismiss toast - no activity logged
-4. **Timeout Path**: After toast closes without undo, log the deletion activity
+```text
++--------------------------------------------------+
+|  Stats Cards Row                                  |
+|  [Created]  [Last Active]  [Total Sessions]  [Uptime] |
++--------------------------------------------------+
+|                                                  |
+|  +-------------------+  +-------------------+    |
+|  | Assigned Tasks    |  | Agent Skills      |    |
+|  | - Task 1 (status) |  | - Skill 1 (icon)  |    |
+|  | - Task 2 (status) |  | - Skill 2 (icon)  |    |
+|  | + View all        |  | - Skill 3 (icon)  |    |
+|  +-------------------+  +-------------------+    |
+|                                                  |
+|  +-------------------------------------------+  |
+|  | Recent Activity                            |  |
+|  | - Activity 1 (time ago)                    |  |
+|  | - Activity 2 (time ago)                    |  |
+|  +-------------------------------------------+  |
++--------------------------------------------------+
+```
+
+### 2. Assigned Tasks Panel
+
+Shows tasks currently assigned to this agent:
+- Task title with status badge
+- Priority indicator
+- Link to view task details
+- Empty state if no tasks assigned
+
+### 3. Agent Skills Display
+
+Shows the skills this agent has access to:
+- Skill name with icon/emoji
+- Enabled/disabled status
+- Category badge
+- Links to skill requirements
+
+### 4. Agent Activity Feed
+
+Filtered activity showing only events related to this agent:
+- Session starts/ends
+- Task completions
+- Status changes
+- Decisions made
+
+### 5. Enhanced Statistics
+
+Detailed stats cards showing:
+- Created date (formatted)
+- Last active (relative time)
+- Total sessions (from session data)
+- Workspace path
+- Total tokens used (formatted)
 
 ---
 
 ## Implementation Details
 
-### 1. Add Pending Deletion State to Hook
+### New Component: `AgentOverview.tsx`
 
-Track pending deletions in the hook state:
+Main overview component combining all sections:
 
 ```text
-interface PendingDeletion {
-  task: Task;
-  timeoutId: ReturnType<typeof setTimeout>;
-}
+src/components/agent/AgentOverview.tsx
 
-// Add to state
-pendingDeletions: Map<string, PendingDeletion>
+Props:
+- agent: Agent
+- tasks: Task[]
+- skills: Skill[]
+- activities: ActivityEvent[]
+
+Sections:
+1. Stats row with animated counters
+2. Two-column layout for tasks and skills
+3. Recent activity list (last 10 agent-specific events)
 ```
 
-### 2. Modify `deleteTask` to Support Undo
+### New Component: `AgentTasks.tsx`
 
-The `deleteTask` function will:
-- Remove task from tasks array immediately
-- Store task in pending deletions
-- Return the task data for the toast to use
-- NOT log activity yet
+Displays tasks assigned to the agent:
 
 ```text
-const deleteTask = useCallback((taskId: string): Task | null => {
-  let deletedTask: Task | null = null;
-  
-  setState(prev => {
-    const task = prev.tasks.find(t => t.id === taskId);
-    if (!task) return prev;
-    
-    deletedTask = task;
-    
-    // Remove from tasks but DON'T log activity yet
-    return {
-      ...prev,
-      tasks: prev.tasks.filter(t => t.id !== taskId),
-      systemStatus: {
-        ...prev.systemStatus,
-        tasksInQueue: prev.tasks.filter(t => 
-          t.id !== taskId && t.status !== 'DONE'
-        ).length,
-      },
-    };
-  });
-  
-  return deletedTask;
-});
+src/components/agent/AgentTasks.tsx
+
+Props:
+- tasks: Task[]
+- agentId: string
+
+Features:
+- Filter tasks by assignedAgentId
+- Show status badges
+- Priority indicators
+- Empty state
 ```
 
-### 3. Add `restoreTask` Function
+### New Component: `AgentSkills.tsx`
 
-New function to restore a deleted task:
+Shows agent's available skills:
 
 ```text
-const restoreTask = useCallback((task: Task) => {
-  setState(prev => ({
-    ...prev,
-    tasks: [...prev.tasks, task],
-    systemStatus: {
-      ...prev.systemStatus,
-      tasksInQueue: prev.tasks.filter(t => t.status !== 'DONE').length + 
-        (task.status !== 'DONE' ? 1 : 0),
-    },
-  }));
-});
+src/components/agent/AgentSkills.tsx
+
+Props:
+- skillIds: string[]
+- allSkills: Skill[]
+
+Features:
+- Match agent.skills array to full skill objects
+- Display skill icon, name, category
+- Show enabled/disabled state
+- Tooltip with description
 ```
 
-### 4. Add `confirmTaskDeletion` Function
+### New Component: `AgentActivity.tsx`
 
-Called when the undo window closes to log the activity:
+Agent-specific activity feed:
 
 ```text
-const confirmTaskDeletion = useCallback((task: Task) => {
-  setState(prev => ({
-    ...prev,
-    activities: [{
-      id: `activity-${Date.now()}`,
-      type: 'task_updated',
-      title: 'Task deleted',
-      description: `"${task.title}" was removed`,
-      timestamp: new Date(),
-    }, ...prev.activities].slice(0, 50),
-  }));
-});
+src/components/agent/AgentActivity.tsx
+
+Props:
+- activities: ActivityEvent[]
+- agentId: string
+
+Features:
+- Filter by agentId
+- Show recent 10 events
+- Relative timestamps
+- Activity type icons
 ```
 
-### 5. Update Delete Handler in Dashboard
+### Update: `AgentDetail.tsx`
 
-Coordinate the delete flow with toast:
+Add Overview tab and pass additional data:
 
 ```text
-const handleDeleteTask = useCallback((taskId: string) => {
-  const deletedTask = deleteTask(taskId);
-  if (!deletedTask) return;
-  
-  toast({
-    title: "Task deleted",
-    description: `"${deletedTask.title}" was removed`,
-    action: (
-      <ToastAction altText="Undo" onClick={() => {
-        restoreTask(deletedTask);
-      }}>
-        Undo
-      </ToastAction>
-    ),
-    onOpenChange: (open) => {
-      // When toast closes (not by undo), confirm deletion
-      if (!open) {
-        confirmTaskDeletion(deletedTask);
-      }
-    },
-  });
-});
+Changes:
+1. Add "Overview" tab as default (value="overview")
+2. Import skills, tasks, activities from useOpenClawData
+3. Pass filtered data to new components
+4. Reorder tabs: Overview, Soul, Memory, Sessions
 ```
 
-### 6. Handle Undo Click vs Toast Dismiss
+---
 
-The toast's `onOpenChange` fires when the toast closes. We need to track whether the undo was clicked:
+## Data Flow
 
 ```text
-// Use a ref or flag to track if undo was clicked
-let undoClicked = false;
-
-action: (
-  <ToastAction onClick={() => {
-    undoClicked = true;
-    restoreTask(deletedTask);
-  }}>Undo</ToastAction>
-),
-onOpenChange: (open) => {
-  if (!open && !undoClicked) {
-    confirmTaskDeletion(deletedTask);
-  }
-}
+useOpenClawData
+    ├── agents
+    ├── tasks (filter by assignedAgentId)
+    ├── skills (match by agent.skills array)
+    └── activities (filter by agentId)
+            │
+            v
+      AgentDetail.tsx
+            │
+            ├── AgentHeader (existing)
+            ├── AgentOverview (new - default tab)
+            │     ├── Stats cards
+            │     ├── AgentTasks
+            │     ├── AgentSkills
+            │     └── AgentActivity
+            ├── SoulViewer (existing)
+            ├── MemoryTimeline (existing)
+            └── SessionTranscripts (existing)
 ```
 
 ---
 
 ## File Changes
 
+### New Files
+
+| File | Description |
+|------|-------------|
+| `src/components/agent/AgentOverview.tsx` | Main overview dashboard component |
+| `src/components/agent/AgentTasks.tsx` | Assigned tasks list component |
+| `src/components/agent/AgentSkills.tsx` | Agent skills display component |
+| `src/components/agent/AgentActivity.tsx` | Agent-specific activity feed |
+
 ### Modified Files
 
 | File | Changes |
 |------|---------|
-| `src/hooks/useOpenClawData.ts` | Modify `deleteTask` to return task, add `restoreTask` and `confirmTaskDeletion` functions |
-| `src/components/dashboard/Dashboard.tsx` | Create `handleDeleteTask` wrapper that shows toast with undo, pass to MissionQueue |
+| `src/pages/AgentDetail.tsx` | Add Overview tab, import additional data from hook, pass to new components |
 
 ---
 
-## Toast Configuration
+## UI Design Details
 
-Using the existing shadcn toast system:
+### Stats Cards
 
-- **Duration**: ~5 seconds (adjustable via toast hook)
-- **Position**: Bottom-right (default)
-- **Action Button**: "Undo" button using `ToastAction` component
-- **Styling**: Default variant (not destructive) for recoverable action
+Four horizontal cards with:
+- Icon in colored background
+- Main value (animated counter)
+- Label below
+
+Cards: Created, Last Active, Sessions, Tokens Used
+
+### Tasks Panel
+
+- Card with header "Assigned Tasks"
+- List of task items with:
+  - Status dot (color-coded)
+  - Task title
+  - Priority badge
+- "No tasks assigned" empty state
+- Max 5 tasks shown with "View all" link
+
+### Skills Panel
+
+- Card with header "Skills"
+- Grid of skill badges with:
+  - Emoji icon
+  - Skill name
+  - Category tag
+- Tooltip on hover with description
+
+### Activity Section
+
+- Card with header "Recent Activity"
+- Vertical list of events:
+  - Activity type icon
+  - Description text
+  - Relative timestamp
+- "No recent activity" empty state
 
 ---
 
-## Edge Cases
+## Animation
 
-### Multiple Quick Deletions
-
-If user deletes multiple tasks rapidly:
-- Each deletion triggers its own toast
-- Each toast has independent undo functionality
-- The toast stack handles display (shadcn limits to 1 toast by default, newest replaces)
-- Consider increasing `TOAST_LIMIT` if needed for this feature
-
-### Task Already Restored
-
-If somehow restore is called twice:
-- Check if task already exists before adding
-- Prevent duplicate entries
-
----
-
-## User Experience
-
-### Flow A: User Undoes Deletion
-1. User clicks delete button on task card
-2. Task disappears from board
-3. Toast appears: "Task deleted - [task title]" with Undo button
-4. User clicks Undo within 5 seconds
-5. Task reappears in its original column
-6. Toast dismisses
-7. Activity feed shows nothing (clean undo)
-
-### Flow B: User Does Not Undo
-1. User clicks delete button on task card  
-2. Task disappears from board
-3. Toast appears with Undo button
-4. Toast auto-dismisses after 5 seconds
-5. "Task deleted" activity event is logged to feed
-6. Deletion is permanent
+Using existing framer-motion patterns:
+- StaggerContainer for list items
+- Fade-in for cards
+- AnimatedCounter for statistics
+- Smooth tab transitions with AnimatePresence
 
 ---
 
 ## Implementation Steps
 
-1. Add `restoreTask` function to `useOpenClawData` hook
-2. Add `confirmTaskDeletion` function to hook  
-3. Modify `deleteTask` to return the deleted task and skip activity logging
-4. Update Dashboard to create `handleDeleteTask` wrapper with toast logic
-5. Import toast and ToastAction in Dashboard
-6. Pass `handleDeleteTask` instead of `deleteTask` to MissionQueue
-7. Test undo works without activity logging
-8. Test non-undo path logs activity after timeout
+1. Create `AgentTasks.tsx` component for displaying assigned tasks
+2. Create `AgentSkills.tsx` component for displaying agent skills
+3. Create `AgentActivity.tsx` component for agent-specific activity
+4. Create `AgentOverview.tsx` combining all sections
+5. Update `AgentDetail.tsx` to add Overview tab and wire up data
+6. Update tab order to make Overview the default view
+7. Test all components with mock data
 
