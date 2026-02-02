@@ -1,6 +1,6 @@
 import { motion } from 'framer-motion';
 import { formatDistanceToNow } from 'date-fns';
-import { GripVertical, Clock, Tag, User } from 'lucide-react';
+import { GripVertical, Clock, Tag, User, X } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import type { Task, Agent } from '@/types/openclaw';
@@ -18,9 +18,10 @@ interface TaskCardProps {
   agent?: Agent;
   isDragging?: boolean;
   isOverlay?: boolean;
+  onDelete?: (taskId: string) => void;
 }
 
-export function TaskCard({ task, agent, isDragging = false, isOverlay = false }: TaskCardProps) {
+export function TaskCard({ task, agent, isDragging = false, isOverlay = false, onDelete }: TaskCardProps) {
   return (
     <motion.div
       className={cn(
@@ -35,6 +36,21 @@ export function TaskCard({ task, agent, isDragging = false, isOverlay = false }:
       whileHover={!isDragging && !isOverlay ? { y: -2 } : undefined}
       whileTap={!isOverlay ? { scale: 0.98 } : undefined}
     >
+      {/* Delete Button */}
+      {onDelete && !isOverlay && (
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            onDelete(task.id);
+          }}
+          className="absolute top-2 right-2 z-10 opacity-0 group-hover:opacity-100 
+                     p-1 rounded-full bg-destructive/10 hover:bg-destructive/20 
+                     text-destructive transition-all duration-200 hover:scale-110"
+        >
+          <X className="h-3.5 w-3.5" />
+        </button>
+      )}
+
       {/* Drag Handle */}
       <div className="absolute left-1 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-50 transition-opacity">
         <GripVertical className="h-4 w-4 text-muted-foreground" />
