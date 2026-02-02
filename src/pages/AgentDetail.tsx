@@ -107,6 +107,7 @@ export default function AgentDetail() {
                       >
                         <AgentOverview
                           agent={agent}
+                          agents={agents}
                           tasks={agentTasks}
                           skills={agentSkills}
                           activities={agentActivities}

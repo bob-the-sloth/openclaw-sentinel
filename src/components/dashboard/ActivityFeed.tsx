@@ -9,6 +9,11 @@ import {
   Brain,
   FileText,
   Clock,
+  AtSign,
+  ThumbsUp,
+  AlertTriangle,
+  GitPullRequest,
+  Hand,
 } from 'lucide-react';
 import { useState, useRef, useEffect } from 'react';
 import { StaggerContainer, StaggerItem } from '@/components/motion/AnimatedContainers';
@@ -34,6 +39,13 @@ const activityIcons = {
   comment_added: MessageSquare,
   decision_made: Brain,
   memory_updated: FileText,
+  // Agent collaboration types
+  agent_mentioned: AtSign,
+  agent_review: GitPullRequest,
+  agent_approved: ThumbsUp,
+  agent_challenged: AlertTriangle,
+  agent_delegated: GitPullRequest,
+  agent_claimed: Hand,
 };
 
 const activityColors = {
@@ -48,14 +60,21 @@ const activityColors = {
   comment_added: 'text-foreground',
   decision_made: 'text-role-specialist',
   memory_updated: 'text-role-integrator',
+  // Agent collaboration types
+  agent_mentioned: 'text-accent',
+  agent_review: 'text-role-specialist',
+  agent_approved: 'text-status-working',
+  agent_challenged: 'text-destructive',
+  agent_delegated: 'text-role-lead',
+  agent_claimed: 'text-role-integrator',
 };
 
-type FilterTab = 'all' | 'tasks' | 'comments' | 'decisions' | 'status';
+type FilterTab = 'all' | 'tasks' | 'collaboration' | 'decisions' | 'status';
 
 const filterMap: Record<FilterTab, ActivityEvent['type'][]> = {
   all: [],
   tasks: ['task_created', 'task_updated', 'task_completed'],
-  comments: ['comment_added'],
+  collaboration: ['comment_added', 'agent_mentioned', 'agent_review', 'agent_approved', 'agent_challenged', 'agent_delegated', 'agent_claimed'],
   decisions: ['decision_made'],
   status: ['agent_status_changed', 'skill_enabled', 'skill_disabled', 'session_started', 'session_ended'],
 };
@@ -102,7 +121,7 @@ export function ActivityFeed({ activities, agents }: ActivityFeedProps) {
           <TabsList className="grid w-full grid-cols-5 h-8">
             <TabsTrigger value="all" className="text-xs">All</TabsTrigger>
             <TabsTrigger value="tasks" className="text-xs">Tasks</TabsTrigger>
-            <TabsTrigger value="comments" className="text-xs">Comments</TabsTrigger>
+            <TabsTrigger value="collaboration" className="text-xs">Collab</TabsTrigger>
             <TabsTrigger value="decisions" className="text-xs">Decisions</TabsTrigger>
             <TabsTrigger value="status" className="text-xs">Status</TabsTrigger>
           </TabsList>

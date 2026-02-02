@@ -106,6 +106,17 @@ export interface ToolCall {
   status: 'pending' | 'running' | 'completed' | 'failed';
 }
 
+// Task comment for agent collaboration threads
+export interface TaskComment {
+  id: string;
+  agentId: string;
+  content: string;
+  timestamp: Date;
+  mentions?: string[]; // Other agent IDs mentioned
+}
+
+export type TaskAssignmentType = 'assigned' | 'claimed' | 'created';
+
 export interface Task {
   id: string;
   title: string;
@@ -113,6 +124,10 @@ export interface Task {
   status: TaskStatus;
   priority: TaskPriority;
   assignedAgentId?: string;
+  assignedByAgentId?: string; // For delegation tracking
+  assignmentType?: TaskAssignmentType;
+  reviewerAgentIds?: string[]; // Agents reviewing this task
+  comments?: TaskComment[]; // Agent discussion thread
   tags: string[];
   createdAt: Date;
   updatedAt: Date;
@@ -128,6 +143,7 @@ export interface ActivityEvent {
   id: string;
   type: ActivityType;
   agentId?: string;
+  targetAgentId?: string; // For agent-to-agent interactions
   title: string;
   description: string;
   timestamp: Date;
@@ -145,7 +161,14 @@ export type ActivityType =
   | 'skill_disabled'
   | 'comment_added'
   | 'decision_made'
-  | 'memory_updated';
+  | 'memory_updated'
+  // New agent collaboration types
+  | 'agent_mentioned'
+  | 'agent_review'
+  | 'agent_approved'
+  | 'agent_challenged'
+  | 'agent_delegated'
+  | 'agent_claimed';
 
 export interface SystemStatus {
   gatewayConnected: boolean;
