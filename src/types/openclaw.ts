@@ -118,6 +118,7 @@ export interface Task {
   updatedAt: Date;
   dueDate?: Date;
   sessionId?: string;
+  order: number;
 }
 
 export type TaskStatus = 'INBOX' | 'ASSIGNED' | 'IN_PROGRESS' | 'REVIEW' | 'DONE';

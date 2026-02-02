@@ -378,6 +378,7 @@ export const mockTasks: Task[] = [
     tags: ['auth', 'security', 'frontend'],
     createdAt: new Date(Date.now() - 1000 * 60 * 60 * 2),
     updatedAt: new Date(),
+    order: 0,
   },
   {
     id: 'task-002',
@@ -389,6 +390,7 @@ export const mockTasks: Task[] = [
     tags: ['research', 'business'],
     createdAt: new Date(Date.now() - 1000 * 60 * 60 * 24),
     updatedAt: new Date(Date.now() - 1000 * 60 * 30),
+    order: 0,
   },
   {
     id: 'task-003',
@@ -400,6 +402,7 @@ export const mockTasks: Task[] = [
     tags: ['integration', 'data'],
     createdAt: new Date(Date.now() - 1000 * 60 * 60 * 4),
     updatedAt: new Date(),
+    order: 1,
   },
   {
     id: 'task-004',
@@ -410,6 +413,7 @@ export const mockTasks: Task[] = [
     tags: ['bug', 'frontend'],
     createdAt: new Date(Date.now() - 1000 * 60 * 15),
     updatedAt: new Date(Date.now() - 1000 * 60 * 15),
+    order: 0,
   },
   {
     id: 'task-005',
@@ -421,6 +425,7 @@ export const mockTasks: Task[] = [
     tags: ['docs', 'api'],
     createdAt: new Date(Date.now() - 1000 * 60 * 60 * 48),
     updatedAt: new Date(Date.now() - 1000 * 60 * 60),
+    order: 0,
   },
   {
     id: 'task-006',
@@ -432,6 +437,7 @@ export const mockTasks: Task[] = [
     tags: ['performance', 'database'],
     createdAt: new Date(Date.now() - 1000 * 60 * 60 * 72),
     updatedAt: new Date(Date.now() - 1000 * 60 * 60 * 2),
+    order: 0,
   },
   {
     id: 'task-007',
@@ -442,6 +448,7 @@ export const mockTasks: Task[] = [
     tags: ['devops', 'monitoring'],
     createdAt: new Date(Date.now() - 1000 * 60 * 45),
     updatedAt: new Date(Date.now() - 1000 * 60 * 45),
+    order: 1,
   },
 ];
 
