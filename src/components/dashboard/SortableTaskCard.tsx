@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { TaskCard } from './TaskCard';
@@ -7,9 +8,12 @@ interface SortableTaskCardProps {
   task: Task;
   agent?: Agent;
   onDelete?: (taskId: string) => void;
+  isHighlighted?: boolean;
+  onHighlightComplete?: () => void;
 }
 
-export function SortableTaskCard({ task, agent, onDelete }: SortableTaskCardProps) {
+export function SortableTaskCard({ task, agent, onDelete, isHighlighted, onHighlightComplete }: SortableTaskCardProps) {
+  const cardRef = useRef<HTMLDivElement>(null);
   const {
     attributes,
     listeners,
@@ -24,14 +28,33 @@ export function SortableTaskCard({ task, agent, onDelete }: SortableTaskCardProp
     transition,
   };
 
+  useEffect(() => {
+    if (isHighlighted && cardRef.current) {
+      cardRef.current.scrollIntoView({ 
+        behavior: 'smooth', 
+        block: 'center' 
+      });
+      const timer = setTimeout(() => {
+        onHighlightComplete?.();
+      }, 3000);
+      return () => clearTimeout(timer);
+    }
+  }, [isHighlighted, onHighlightComplete]);
+
+  // Combine refs
+  const setRefs = (node: HTMLDivElement | null) => {
+    setNodeRef(node);
+    (cardRef as React.MutableRefObject<HTMLDivElement | null>).current = node;
+  };
+
   return (
     <div
-      ref={setNodeRef}
+      ref={setRefs}
       style={style}
       {...attributes}
       {...listeners}
     >
-      <TaskCard task={task} agent={agent} isDragging={isDragging} onDelete={onDelete} />
+      <TaskCard task={task} agent={agent} isDragging={isDragging} isHighlighted={isHighlighted} onDelete={onDelete} />
     </div>
   );
 }

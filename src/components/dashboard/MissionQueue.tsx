@@ -24,6 +24,8 @@ interface MissionQueueProps {
   onReorderTasks: (activeId: string, overId: string, status: TaskStatus) => void;
   onAddTask: (title: string, status: TaskStatus) => void;
   onDeleteTask: (taskId: string) => void;
+  highlightTaskId?: string | null;
+  onHighlightComplete?: () => void;
 }
 
 const statusColumns: { id: TaskStatus; label: string; color: string }[] = [
@@ -34,7 +36,7 @@ const statusColumns: { id: TaskStatus; label: string; color: string }[] = [
   { id: 'DONE', label: 'Done', color: 'bg-status-working/10' },
 ];
 
-export function MissionQueue({ tasks, agents, onUpdateTaskStatus, onReorderTasks, onAddTask, onDeleteTask }: MissionQueueProps) {
+export function MissionQueue({ tasks, agents, onUpdateTaskStatus, onReorderTasks, onAddTask, onDeleteTask, highlightTaskId, onHighlightComplete }: MissionQueueProps) {
   const [activeId, setActiveId] = useState<string | null>(null);
 
   const sensors = useSensors(
@@ -145,6 +147,8 @@ export function MissionQueue({ tasks, agents, onUpdateTaskStatus, onReorderTasks
               agents={agents}
               onAddTask={onAddTask}
               onDeleteTask={onDeleteTask}
+              highlightTaskId={highlightTaskId}
+              onHighlightComplete={onHighlightComplete}
             />
           ))}
         </div>

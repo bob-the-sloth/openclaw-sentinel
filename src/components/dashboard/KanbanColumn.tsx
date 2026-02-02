@@ -15,9 +15,11 @@ interface KanbanColumnProps {
   agents: Agent[];
   onAddTask: (title: string, status: TaskStatus) => void;
   onDeleteTask: (taskId: string) => void;
+  highlightTaskId?: string | null;
+  onHighlightComplete?: () => void;
 }
 
-export function KanbanColumn({ status, label, colorClass, tasks, agents, onAddTask, onDeleteTask }: KanbanColumnProps) {
+export function KanbanColumn({ status, label, colorClass, tasks, agents, onAddTask, onDeleteTask, highlightTaskId, onHighlightComplete }: KanbanColumnProps) {
   const { setNodeRef, isOver } = useDroppable({ id: status });
   const taskIds = tasks.map(t => t.id);
   
@@ -52,6 +54,8 @@ export function KanbanColumn({ status, label, colorClass, tasks, agents, onAddTa
               task={task}
               agent={getAgent(task.assignedAgentId)}
               onDelete={onDeleteTask}
+              isHighlighted={task.id === highlightTaskId}
+              onHighlightComplete={task.id === highlightTaskId ? onHighlightComplete : undefined}
             />
           ))}
         </SortableContext>

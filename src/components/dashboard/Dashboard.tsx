@@ -1,4 +1,5 @@
 import { useState, useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { LayoutGrid, Zap, List } from 'lucide-react';
@@ -30,8 +31,18 @@ export function Dashboard() {
   } = useOpenClawData();
 
   const { toast } = useToast();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [selectedAgentId, setSelectedAgentId] = useState<string | undefined>();
   const [mainTab, setMainTab] = useState<MainTab>('missions');
+  
+  const highlightTaskId = searchParams.get('highlightTask');
+  
+  const clearHighlight = useCallback(() => {
+    setSearchParams((prev) => {
+      prev.delete('highlightTask');
+      return prev;
+    }, { replace: true });
+  }, [setSearchParams]);
 
   const handleDeleteTask = useCallback((taskId: string) => {
     const deletedTask = deleteTask(taskId);
@@ -109,6 +120,8 @@ export function Dashboard() {
                 onReorderTasks={reorderTasks}
                 onAddTask={addTask}
                 onDeleteTask={handleDeleteTask}
+                highlightTaskId={highlightTaskId}
+                onHighlightComplete={clearHighlight}
               />
             ) : (
               <div className="flex-1 overflow-y-auto">

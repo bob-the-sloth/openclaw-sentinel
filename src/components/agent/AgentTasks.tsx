@@ -1,4 +1,5 @@
 import { motion } from 'framer-motion';
+import { useNavigate } from 'react-router-dom';
 import { CheckCircle2, Circle, Clock, AlertCircle, Inbox } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -26,6 +27,12 @@ const priorityColors: Record<Task['priority'], string> = {
 };
 
 export function AgentTasks({ tasks }: AgentTasksProps) {
+  const navigate = useNavigate();
+  
+  const handleTaskClick = (taskId: string) => {
+    navigate(`/?highlightTask=${taskId}`);
+  };
+  
   const sortedTasks = [...tasks].sort((a, b) => {
     const priorityOrder = { urgent: 0, high: 1, medium: 2, low: 3 };
     return priorityOrder[a.priority] - priorityOrder[b.priority];
@@ -59,7 +66,8 @@ export function AgentTasks({ tasks }: AgentTasksProps) {
                     initial={{ opacity: 0, x: -10 }}
                     animate={{ opacity: 1, x: 0 }}
                     transition={{ delay: index * 0.05 }}
-                    className="flex items-start gap-3 p-3 rounded-lg bg-muted/50 hover:bg-muted transition-colors"
+                    onClick={() => handleTaskClick(task.id)}
+                    className="flex items-start gap-3 p-3 rounded-lg bg-muted/50 hover:bg-muted transition-colors cursor-pointer"
                   >
                     <StatusIcon
                       className={cn('h-4 w-4 mt-0.5 shrink-0', statusConfig[task.status].color)}

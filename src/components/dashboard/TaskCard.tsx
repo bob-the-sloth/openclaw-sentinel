@@ -18,10 +18,11 @@ interface TaskCardProps {
   agent?: Agent;
   isDragging?: boolean;
   isOverlay?: boolean;
+  isHighlighted?: boolean;
   onDelete?: (taskId: string) => void;
 }
 
-export function TaskCard({ task, agent, isDragging = false, isOverlay = false, onDelete }: TaskCardProps) {
+export function TaskCard({ task, agent, isDragging = false, isOverlay = false, isHighlighted = false, onDelete }: TaskCardProps) {
   return (
     <motion.div
       className={cn(
@@ -29,7 +30,8 @@ export function TaskCard({ task, agent, isDragging = false, isOverlay = false, o
         'border border-border/50 hover:border-border hover:shadow-soft-lg',
         'transition-shadow duration-200',
         isDragging && 'opacity-50',
-        isOverlay && 'shadow-glow scale-105 rotate-2'
+        isOverlay && 'shadow-glow scale-105 rotate-2',
+        isHighlighted && 'ring-2 ring-primary ring-offset-2 ring-offset-background animate-pulse'
       )}
       layout={!isOverlay}
       initial={false}
