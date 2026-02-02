@@ -21,6 +21,7 @@ export function Dashboard() {
     skills,
     activities,
     systemStatus,
+    connectionInfo,
     toggleSkill,
     updateTaskStatus,
     reorderTasks,
@@ -28,6 +29,7 @@ export function Dashboard() {
     deleteTask,
     restoreTask,
     confirmTaskDeletion,
+    reconnect,
   } = useOpenClawData();
 
   const { toast } = useToast();
@@ -90,7 +92,11 @@ export function Dashboard() {
   return (
     <div className="flex flex-col h-screen overflow-hidden bg-background">
       {/* Header with Metrics */}
-      <MetricsHeader systemStatus={systemStatus} />
+      <MetricsHeader 
+        systemStatus={systemStatus}
+        connectionInfo={connectionInfo}
+        onReconnect={reconnect}
+      />
 
       {/* Main Content */}
       <div className="flex flex-1 overflow-hidden">

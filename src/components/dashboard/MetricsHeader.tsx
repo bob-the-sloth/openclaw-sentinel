@@ -1,16 +1,28 @@
 import { motion } from 'framer-motion';
-import { Activity, Zap, Clock, Wifi, WifiOff } from 'lucide-react';
+import { Activity, Zap, Wifi, WifiOff, RefreshCw, Loader2 } from 'lucide-react';
 import { AnimatedCounter } from '@/components/motion/AnimatedCounter';
 import { StatusIndicator } from '@/components/motion/StatusIndicator';
 import { ThemeToggle } from '@/components/ThemeToggle';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
 import type { SystemStatus } from '@/types/openclaw';
+import type { ConnectionInfo } from '@/config/gateway';
+import { GATEWAY_CONFIG } from '@/config/gateway';
 import { useEffect, useState } from 'react';
+import { formatDistanceToNow } from 'date-fns';
+import { cn } from '@/lib/utils';
 
 interface MetricsHeaderProps {
   systemStatus: SystemStatus;
+  connectionInfo?: ConnectionInfo;
+  onReconnect?: () => void;
 }
 
-export function MetricsHeader({ systemStatus }: MetricsHeaderProps) {
+export function MetricsHeader({ systemStatus, connectionInfo, onReconnect }: MetricsHeaderProps) {
   const [currentTime, setCurrentTime] = useState(new Date());
 
   useEffect(() => {
@@ -95,27 +107,146 @@ export function MetricsHeader({ systemStatus }: MetricsHeaderProps) {
           
           <div className="h-8 w-px bg-border" />
           
-          <motion.div
-            className="flex items-center gap-2"
-            whileHover={{ scale: 1.05 }}
-          >
-            {systemStatus.gatewayConnected ? (
-              <>
-                <StatusIndicator status="WORKING" size="sm" />
-                <Wifi className="h-4 w-4 text-status-working" />
-                <span className="text-sm font-medium text-status-working">Online</span>
-              </>
-            ) : (
-              <>
-                <StatusIndicator status="OFFLINE" size="sm" />
-                <WifiOff className="h-4 w-4 text-status-offline" />
-                <span className="text-sm font-medium text-status-offline">Offline</span>
-              </>
-            )}
-          </motion.div>
+          <ConnectionStatusIndicator 
+            connectionInfo={connectionInfo}
+            gatewayConnected={systemStatus.gatewayConnected}
+            onReconnect={onReconnect}
+          />
         </div>
       </div>
     </motion.header>
+  );
+}
+
+interface ConnectionStatusIndicatorProps {
+  connectionInfo?: ConnectionInfo;
+  gatewayConnected: boolean;
+  onReconnect?: () => void;
+}
+
+function ConnectionStatusIndicator({ 
+  connectionInfo, 
+  gatewayConnected,
+  onReconnect,
+}: ConnectionStatusIndicatorProps) {
+  const status = connectionInfo?.status ?? (gatewayConnected ? 'connected' : 'disconnected');
+  const isDemoMode = connectionInfo?.isDemoMode ?? !gatewayConnected;
+
+  const getStatusConfig = () => {
+    switch (status) {
+      case 'connecting':
+        return {
+          icon: <Loader2 className="h-4 w-4 animate-spin" />,
+          label: 'Connecting...',
+          colorClass: 'text-status-idle',
+          statusType: 'IDLE' as const,
+        };
+      case 'connected':
+        return {
+          icon: <Wifi className="h-4 w-4" />,
+          label: 'Online',
+          colorClass: 'text-status-working',
+          statusType: 'WORKING' as const,
+        };
+      case 'reconnecting':
+        return {
+          icon: <RefreshCw className="h-4 w-4 animate-spin" />,
+          label: `Reconnecting (${connectionInfo?.reconnectAttempts ?? 0}/5)`,
+          colorClass: 'text-orange-500',
+          statusType: 'IDLE' as const,
+        };
+      case 'disconnected':
+      default:
+        return {
+          icon: <WifiOff className="h-4 w-4" />,
+          label: isDemoMode ? 'Demo Mode' : 'Offline',
+          colorClass: 'text-status-offline',
+          statusType: 'OFFLINE' as const,
+        };
+    }
+  };
+
+  const config = getStatusConfig();
+
+  return (
+    <TooltipProvider>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <motion.button
+            className={cn(
+              "flex items-center gap-2 px-3 py-1.5 rounded-full",
+              "bg-secondary/50 hover:bg-secondary transition-colors",
+              "cursor-pointer"
+            )}
+            whileHover={{ scale: 1.05 }}
+            onClick={() => {
+              if (status === 'disconnected' && onReconnect) {
+                onReconnect();
+              }
+            }}
+          >
+            <StatusIndicator status={config.statusType} size="sm" />
+            <span className={config.colorClass}>{config.icon}</span>
+            <span className={cn("text-sm font-medium", config.colorClass)}>
+              {config.label}
+            </span>
+          </motion.button>
+        </TooltipTrigger>
+        <TooltipContent side="bottom" className="w-64 p-3">
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="font-semibold">OpenClaw Gateway</span>
+              <span className={cn("text-xs font-medium px-2 py-0.5 rounded-full", {
+                'bg-status-working/20 text-status-working': status === 'connected',
+                'bg-status-idle/20 text-status-idle': status === 'connecting' || status === 'reconnecting',
+                'bg-status-offline/20 text-status-offline': status === 'disconnected',
+              })}>
+                {status.charAt(0).toUpperCase() + status.slice(1)}
+              </span>
+            </div>
+            
+            <div className="space-y-1 text-xs text-muted-foreground">
+              <div className="flex justify-between">
+                <span>URL:</span>
+                <span className="font-mono">{GATEWAY_CONFIG.url}</span>
+              </div>
+              
+              {connectionInfo?.lastConnected && (
+                <div className="flex justify-between">
+                  <span>Last connected:</span>
+                  <span>{formatDistanceToNow(connectionInfo.lastConnected, { addSuffix: true })}</span>
+                </div>
+              )}
+              
+              {connectionInfo && connectionInfo.messagesReceived > 0 && (
+                <div className="flex justify-between">
+                  <span>Messages received:</span>
+                  <span>{connectionInfo.messagesReceived}</span>
+                </div>
+              )}
+              
+              {connectionInfo?.lastError && (
+                <div className="flex justify-between text-destructive">
+                  <span>Error:</span>
+                  <span>{connectionInfo.lastError}</span>
+                </div>
+              )}
+            </div>
+
+            {isDemoMode && (
+              <div className="pt-2 border-t border-border">
+                <p className="text-xs text-muted-foreground">
+                  Running in demo mode with simulated data.
+                  {status === 'disconnected' && onReconnect && (
+                    <span className="block mt-1 text-primary">Click to retry connection.</span>
+                  )}
+                </p>
+              </div>
+            )}
+          </div>
+        </TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
   );
 }
 
