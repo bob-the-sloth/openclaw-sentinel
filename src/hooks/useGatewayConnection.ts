@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { GATEWAY_CONFIG, type ConnectionStatus, type ConnectionInfo } from '@/config/gateway';
+import { GATEWAY_DEFAULTS, type ConnectionStatus, type ConnectionInfo, type GatewaySettings } from '@/config/gateway';
 import type { Agent, Task, Session, ActivityEvent, SystemStatus, RealtimeEvent } from '@/types/openclaw';
 
 interface GatewayEventHandlers {
@@ -11,6 +11,10 @@ interface GatewayEventHandlers {
   onConnectionChange?: (info: ConnectionInfo) => void;
 }
 
+interface UseGatewayConnectionOptions extends GatewayEventHandlers {
+  config?: GatewaySettings;
+}
+
 interface UseGatewayConnectionReturn {
   connectionInfo: ConnectionInfo;
   connect: () => void;
@@ -18,7 +22,8 @@ interface UseGatewayConnectionReturn {
   send: (message: object) => boolean;
 }
 
-export function useGatewayConnection(handlers: GatewayEventHandlers = {}): UseGatewayConnectionReturn {
+export function useGatewayConnection(options: UseGatewayConnectionOptions = {}): UseGatewayConnectionReturn {
+  const { config = GATEWAY_DEFAULTS, ...handlers } = options;
   const [connectionInfo, setConnectionInfo] = useState<ConnectionInfo>({
     status: 'disconnected',
     reconnectAttempts: 0,
@@ -64,6 +69,13 @@ export function useGatewayConnection(handlers: GatewayEventHandlers = {}): UseGa
     });
   }, []);
 
+  const configRef = useRef(config);
+  
+  // Update config ref when it changes
+  useEffect(() => {
+    configRef.current = config;
+  }, [config]);
+
   const startHeartbeat = useCallback(() => {
     if (heartbeatIntervalRef.current) {
       clearInterval(heartbeatIntervalRef.current);
@@ -78,9 +90,9 @@ export function useGatewayConnection(handlers: GatewayEventHandlers = {}): UseGa
         heartbeatTimeoutRef.current = window.setTimeout(() => {
           console.warn('[Gateway] Heartbeat timeout, reconnecting...');
           socketRef.current?.close();
-        }, GATEWAY_CONFIG.heartbeat.timeout);
+        }, configRef.current.heartbeat.timeout);
       }
-    }, GATEWAY_CONFIG.heartbeat.interval);
+    }, configRef.current.heartbeat.interval);
   }, []);
 
   const handleMessage = useCallback((event: MessageEvent) => {
@@ -130,7 +142,7 @@ export function useGatewayConnection(handlers: GatewayEventHandlers = {}): UseGa
   }, [updateConnectionInfo]);
 
   const scheduleReconnect = useCallback(() => {
-    const { maxAttempts, baseDelay, maxDelay, backoffMultiplier } = GATEWAY_CONFIG.reconnect;
+    const { maxAttempts, baseDelay, maxDelay, backoffMultiplier } = configRef.current.reconnect;
 
     if (reconnectAttemptsRef.current >= maxAttempts) {
       console.log('[Gateway] Max reconnect attempts reached, staying in demo mode');
@@ -171,11 +183,11 @@ export function useGatewayConnection(handlers: GatewayEventHandlers = {}): UseGa
     updateConnectionInfo({ status: 'connecting', lastError: null });
 
     try {
-      const socket = new WebSocket(GATEWAY_CONFIG.url);
+      const socket = new WebSocket(configRef.current.url);
       socketRef.current = socket;
 
       socket.onopen = () => {
-        console.log('[Gateway] Connected to', GATEWAY_CONFIG.url);
+        console.log('[Gateway] Connected to', configRef.current.url);
         reconnectAttemptsRef.current = 0;
         messagesReceivedRef.current = 0;
         
