@@ -9,12 +9,14 @@ import { MissionQueue } from '@/components/dashboard/MissionQueue';
 import { ActivityFeed } from '@/components/dashboard/ActivityFeed';
 import { SkillsPanel } from '@/components/dashboard/SkillsPanel';
 import { useOpenClawData } from '@/hooks/useOpenClawData';
+import { useGatewaySettings } from '@/contexts/GatewaySettingsContext';
 import { useToast } from '@/hooks/use-toast';
 import { ToastAction } from '@/components/ui/toast';
 
 type MainTab = 'missions' | 'skills';
 
 export function Dashboard() {
+  const { settings } = useGatewaySettings();
   const {
     agents,
     tasks,
@@ -30,7 +32,7 @@ export function Dashboard() {
     restoreTask,
     confirmTaskDeletion,
     reconnect,
-  } = useOpenClawData();
+  } = useOpenClawData(settings);
 
   const { toast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();

@@ -3,6 +3,7 @@ import { Activity, Zap, Wifi, WifiOff, RefreshCw, Loader2 } from 'lucide-react';
 import { AnimatedCounter } from '@/components/motion/AnimatedCounter';
 import { StatusIndicator } from '@/components/motion/StatusIndicator';
 import { ThemeToggle } from '@/components/ThemeToggle';
+import { GatewaySettingsDialog } from '@/components/settings/GatewaySettingsDialog';
 import {
   Tooltip,
   TooltipContent,
@@ -11,7 +12,7 @@ import {
 } from '@/components/ui/tooltip';
 import type { SystemStatus } from '@/types/openclaw';
 import type { ConnectionInfo } from '@/config/gateway';
-import { GATEWAY_CONFIG } from '@/config/gateway';
+import { useGatewaySettings } from '@/contexts/GatewaySettingsContext';
 import { useEffect, useState } from 'react';
 import { formatDistanceToNow } from 'date-fns';
 import { cn } from '@/lib/utils';
@@ -105,6 +106,8 @@ export function MetricsHeader({ systemStatus, connectionInfo, onReconnect }: Met
           
           <ThemeToggle />
           
+          <GatewaySettingsDialog />
+          
           <div className="h-8 w-px bg-border" />
           
           <ConnectionStatusIndicator 
@@ -129,6 +132,7 @@ function ConnectionStatusIndicator({
   gatewayConnected,
   onReconnect,
 }: ConnectionStatusIndicatorProps) {
+  const { settings } = useGatewaySettings();
   const status = connectionInfo?.status ?? (gatewayConnected ? 'connected' : 'disconnected');
   const isDemoMode = connectionInfo?.isDemoMode ?? !gatewayConnected;
 
@@ -208,7 +212,7 @@ function ConnectionStatusIndicator({
             <div className="space-y-1 text-xs text-muted-foreground">
               <div className="flex justify-between">
                 <span>URL:</span>
-                <span className="font-mono">{GATEWAY_CONFIG.url}</span>
+                <span className="font-mono">{settings.url}</span>
               </div>
               
               {connectionInfo?.lastConnected && (

@@ -2,7 +2,7 @@ import { useEffect, useState, useCallback, useMemo } from 'react';
 import { arrayMove } from '@dnd-kit/sortable';
 import type { Agent, Task, ActivityEvent, SystemStatus, Skill, ActivityType, TaskStatus } from '@/types/openclaw';
 import { useGatewayConnection } from './useGatewayConnection';
-import { GATEWAY_CONFIG, type ConnectionInfo } from '@/config/gateway';
+import { type ConnectionInfo, type GatewaySettings, GATEWAY_DEFAULTS } from '@/config/gateway';
 import {
   mockAgents,
   mockTasks,
@@ -20,7 +20,7 @@ interface OpenClawState {
   systemStatus: SystemStatus;
 }
 
-export function useOpenClawData() {
+export function useOpenClawData(gatewayConfig?: GatewaySettings) {
   const [state, setState] = useState<OpenClawState>({
     agents: mockAgents,
     tasks: mockTasks,
@@ -80,13 +80,14 @@ export function useOpenClawData() {
       systemStatus: {
         ...prev.systemStatus,
         gatewayConnected: info.status === 'connected',
-        gatewayUrl: GATEWAY_CONFIG.url,
+        gatewayUrl: gatewayConfig?.url ?? GATEWAY_DEFAULTS.url,
       },
     }));
-  }, []);
+  }, [gatewayConfig?.url]);
 
-  // Use the gateway connection hook
+  // Use the gateway connection hook with dynamic config
   const { connectionInfo, connect, disconnect, send } = useGatewayConnection({
+    config: gatewayConfig,
     onAgentUpdate: handleAgentUpdate,
     onTaskUpdate: handleTaskUpdate,
     onActivityEvent: handleActivityEvent,
