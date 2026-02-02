@@ -1,8 +1,9 @@
-import { useEffect, useState, useCallback, useMemo } from 'react';
+import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { arrayMove } from '@dnd-kit/sortable';
 import type { Agent, Task, ActivityEvent, SystemStatus, Skill, ActivityType, TaskStatus } from '@/types/openclaw';
 import { useGatewayConnection } from './useGatewayConnection';
-import { type ConnectionInfo, type GatewaySettings, GATEWAY_DEFAULTS } from '@/config/gateway';
+import { type ConnectionInfo, type ConnectionStatus, type GatewaySettings, GATEWAY_DEFAULTS } from '@/config/gateway';
+import { toast } from '@/hooks/use-toast';
 import {
   mockAgents,
   mockTasks,
@@ -28,6 +29,11 @@ export function useOpenClawData(gatewayConfig?: GatewaySettings) {
     activities: mockActivityEvents,
     systemStatus: mockSystemStatus,
   });
+
+  // Track connection status for toast notifications
+  const prevStatusRef = useRef<ConnectionStatus>('disconnected');
+  const isInitialMountRef = useRef(true);
+  const hasShownReconnectingRef = useRef(false);
 
   // Gateway event handlers
   const handleAgentUpdate = useCallback((agent: Agent) => {
@@ -75,6 +81,39 @@ export function useOpenClawData(gatewayConfig?: GatewaySettings) {
   }, []);
 
   const handleConnectionChange = useCallback((info: ConnectionInfo) => {
+    const prevStatus = prevStatusRef.current;
+    const newStatus = info.status;
+
+    // Skip toast on initial mount
+    if (isInitialMountRef.current) {
+      isInitialMountRef.current = false;
+      prevStatusRef.current = newStatus;
+    } else if (prevStatus !== newStatus) {
+      // Show toast based on transition
+      if (newStatus === 'connected') {
+        const wasReconnecting = prevStatus === 'reconnecting';
+        hasShownReconnectingRef.current = false;
+        toast({
+          title: wasReconnecting ? "Gateway Reconnected" : "Gateway Connected",
+          description: `Connected to ${gatewayConfig?.url ?? GATEWAY_DEFAULTS.url}`,
+        });
+      } else if (newStatus === 'disconnected' && info.isDemoMode) {
+        hasShownReconnectingRef.current = false;
+        toast({
+          title: "Demo Mode Active",
+          description: "Unable to connect to gateway. Using simulated data.",
+          variant: "destructive",
+        });
+      } else if (newStatus === 'reconnecting' && !hasShownReconnectingRef.current) {
+        hasShownReconnectingRef.current = true;
+        toast({
+          title: "Reconnecting to Gateway...",
+          description: `Attempt ${info.reconnectAttempts} of ${gatewayConfig?.reconnect.maxAttempts ?? GATEWAY_DEFAULTS.reconnect.maxAttempts}`,
+        });
+      }
+      prevStatusRef.current = newStatus;
+    }
+
     setState(prev => ({
       ...prev,
       systemStatus: {
@@ -83,7 +122,7 @@ export function useOpenClawData(gatewayConfig?: GatewaySettings) {
         gatewayUrl: gatewayConfig?.url ?? GATEWAY_DEFAULTS.url,
       },
     }));
-  }, [gatewayConfig?.url]);
+  }, [gatewayConfig?.url, gatewayConfig?.reconnect.maxAttempts]);
 
   // Use the gateway connection hook with dynamic config
   const { connectionInfo, connect, disconnect, send } = useGatewayConnection({
