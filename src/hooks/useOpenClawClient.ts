@@ -321,7 +321,7 @@ export function useOpenClawClient(): OpenClawActions {
 
   useEffect(() => {
     let lastStatus = OpenClawStore.getState().connectionInfo.status;
-    return OpenClawStore.subscribe(() => {
+    const unsubscribe = OpenClawStore.subscribe(() => {
       const status = OpenClawStore.getState().connectionInfo.status;
       if (status === 'connected' && lastStatus !== 'connected') {
         lastStatus = status;
@@ -346,11 +346,14 @@ export function useOpenClawClient(): OpenClawActions {
       }
       lastStatus = status;
     });
+    return () => {
+      unsubscribe();
+    };
   }, [refreshAll, scheduleReconnect]);
 
   useEffect(() => {
     let lastStatus = OpenClawStore.getState().connectionInfo.status;
-    return OpenClawStore.subscribe(() => {
+    const unsubscribe = OpenClawStore.subscribe(() => {
       const { status, isDemoMode } = OpenClawStore.getState().connectionInfo;
       if (status === 'disconnected' && lastStatus !== 'disconnected' && !settings.deviceToken && !isDemoMode) {
         lastStatus = status;
@@ -359,6 +362,9 @@ export function useOpenClawClient(): OpenClawActions {
       }
       lastStatus = status;
     });
+    return () => {
+      unsubscribe();
+    };
   }, [settings.deviceToken]);
 
   const sendMission = useCallback(
