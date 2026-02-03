@@ -9,19 +9,24 @@ import { AgentOverview } from '@/components/agent/AgentOverview';
 import { SoulViewer } from '@/components/agent/SoulViewer';
 import { MemoryTimeline } from '@/components/agent/MemoryTimeline';
 import { SessionTranscripts } from '@/components/agent/SessionTranscripts';
-import { useOpenClawData } from '@/hooks/useOpenClawData';
-import { mockSessions } from '@/data/mockData';
+import { useOpenClawStore } from '@/openclaw/store';
 
 export default function AgentDetail() {
   const { agentId } = useParams<{ agentId: string }>();
   const navigate = useNavigate();
-  const { agents, tasks, skills, activities } = useOpenClawData();
+  const { agents, missions, skills, activities, sessions } = useOpenClawStore((state) => ({
+    agents: state.agents,
+    missions: state.missions,
+    skills: state.skills,
+    activities: state.activities,
+    sessions: state.sessions,
+  }));
 
   const agent = agents.find(a => a.id === agentId);
-  const agentSessions = mockSessions.filter(s => s.agentId === agentId);
+  const agentSessions = sessions.filter(s => s.agentId === agentId);
   
   // Filter data specific to this agent
-  const agentTasks = tasks.filter(t => t.assignedAgentId === agentId);
+  const agentTasks = missions.filter(t => t.assignedAgentId === agentId);
   const agentSkills = skills.filter(s => agent?.skills.includes(s.id));
   const agentActivities = activities.filter(a => a.agentId === agentId);
 

@@ -1,8 +1,22 @@
 // OpenClaw Gateway Configuration
 // WebSocket connection settings for real-time updates
 
+export interface GatewayClientMetadata {
+  id: string;
+  instanceId: string;
+  version: string;
+  platform: string;
+  mode: string;
+  displayName?: string;
+}
+
 export interface GatewaySettings {
   url: string;
+  token?: string;
+  password?: string;
+  deviceToken?: string;
+  scopes?: string[];
+  client: GatewayClientMetadata;
   reconnect: {
     maxAttempts: number;
     baseDelay: number;
@@ -15,8 +29,27 @@ export interface GatewaySettings {
   };
 }
 
+const defaultInstanceId =
+  typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : `instance-${Date.now()}`;
+
+const defaultPlatform = typeof navigator !== 'undefined' ? navigator.platform : 'web';
+
 export const GATEWAY_DEFAULTS: GatewaySettings = {
   url: 'ws://127.0.0.1:18789',
+  token: '',
+  password: '',
+  deviceToken: '',
+  scopes: ['operator'],
+  client: {
+    id: 'openclaw-mission-control',
+    instanceId: defaultInstanceId,
+    version: '0.1.0',
+    platform: defaultPlatform,
+    mode: 'mission-control',
+    displayName: 'Mission Control',
+  },
   reconnect: {
     maxAttempts: 5,
     baseDelay: 1000,
@@ -43,6 +76,8 @@ export interface ConnectionInfo {
   messagesReceived: number;
   lastError: string | null;
   isDemoMode: boolean;
+  devicePaired: boolean;
+  policyTickIntervalMs: number | null;
 }
 
 // Validation rules for settings

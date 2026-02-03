@@ -22,7 +22,7 @@ interface MissionQueueProps {
   agents: Agent[];
   onUpdateTaskStatus: (taskId: string, status: TaskStatus) => void;
   onReorderTasks: (activeId: string, overId: string, status: TaskStatus) => void;
-  onAddTask: (title: string, status: TaskStatus) => void;
+  onAddTask: (title: string, status?: TaskStatus) => void;
   onDeleteTask: (taskId: string) => void;
   highlightTaskId?: string | null;
   onHighlightComplete?: () => void;

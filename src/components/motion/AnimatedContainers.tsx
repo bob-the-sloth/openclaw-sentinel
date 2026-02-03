@@ -1,5 +1,5 @@
 import { motion, AnimatePresence } from 'framer-motion';
-import { ReactNode } from 'react';
+import { forwardRef, ReactNode } from 'react';
 
 interface StaggerContainerProps {
   children: ReactNode;
@@ -37,27 +37,32 @@ interface StaggerItemProps {
   className?: string;
 }
 
-export function StaggerItem({ children, className }: StaggerItemProps) {
-  return (
-    <motion.div
-      className={className}
-      variants={{
-        hidden: { opacity: 0, y: 20 },
-        visible: {
-          opacity: 1,
-          y: 0,
-          transition: {
-            type: 'spring',
-            stiffness: 300,
-            damping: 24,
+export const StaggerItem = forwardRef<HTMLDivElement, StaggerItemProps>(
+  function StaggerItem({ children, className }, ref) {
+    return (
+      <motion.div
+        ref={ref}
+        className={className}
+        variants={{
+          hidden: { opacity: 0, y: 20 },
+          visible: {
+            opacity: 1,
+            y: 0,
+            transition: {
+              type: 'spring',
+              stiffness: 300,
+              damping: 24,
+            },
           },
-        },
-      }}
-    >
-      {children}
-    </motion.div>
-  );
-}
+        }}
+      >
+        {children}
+      </motion.div>
+    );
+  }
+);
+
+StaggerItem.displayName = 'StaggerItem';
 
 interface FadeInProps {
   children: ReactNode;

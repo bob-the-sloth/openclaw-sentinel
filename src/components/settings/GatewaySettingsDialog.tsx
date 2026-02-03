@@ -21,6 +21,8 @@ import { cn } from '@/lib/utils';
 
 interface FormErrors {
   url?: string;
+  token?: string;
+  scopes?: string;
   maxAttempts?: string;
   baseDelay?: string;
   maxDelay?: string;
@@ -105,6 +107,26 @@ export function GatewaySettingsDialog() {
     setFormData(prev => ({ ...prev, url: value }));
     setErrors(prev => ({ ...prev, url: validateField('url', value) }));
     setTestStatus('idle');
+  };
+
+  const handleTokenChange = (value: string) => {
+    setFormData(prev => ({ ...prev, token: value }));
+  };
+
+  const handlePasswordChange = (value: string) => {
+    setFormData(prev => ({ ...prev, password: value }));
+  };
+
+  const handleDeviceTokenChange = (value: string) => {
+    setFormData(prev => ({ ...prev, deviceToken: value }));
+  };
+
+  const handleScopesChange = (value: string) => {
+    const scopes = value
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    setFormData(prev => ({ ...prev, scopes }));
   };
 
   const handleReconnectChange = (field: keyof GatewaySettings['reconnect'], value: string) => {
@@ -274,6 +296,47 @@ export function GatewaySettingsDialog() {
               <p className="text-xs text-muted-foreground">
                 WebSocket URL for the OpenClaw gateway server
               </p>
+            </div>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label htmlFor="token">Auth Token</Label>
+                <Input
+                  id="token"
+                  value={formData.token ?? ''}
+                  onChange={(e) => handleTokenChange(e.target.value)}
+                  placeholder="Persistent access token"
+                />
+                <p className="text-xs text-muted-foreground">Stored in localStorage</p>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="password">Password</Label>
+                <Input
+                  id="password"
+                  type="password"
+                  value={formData.password ?? ''}
+                  onChange={(e) => handlePasswordChange(e.target.value)}
+                  placeholder="Memory-only password"
+                />
+                <p className="text-xs text-muted-foreground">Not persisted</p>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="deviceToken">Device Token</Label>
+                <Input
+                  id="deviceToken"
+                  value={formData.deviceToken ?? ''}
+                  onChange={(e) => handleDeviceTokenChange(e.target.value)}
+                  placeholder="device token"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="scopes">Scopes</Label>
+                <Input
+                  id="scopes"
+                  value={(formData.scopes ?? []).join(', ')}
+                  onChange={(e) => handleScopesChange(e.target.value)}
+                  placeholder="operator, chat, exec"
+                />
+              </div>
             </div>
           </div>
 

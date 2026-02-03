@@ -18,6 +18,14 @@ function loadSettingsFromStorage(): GatewaySettings {
       // Merge with defaults to handle any missing fields
       return {
         url: parsed.url ?? GATEWAY_DEFAULTS.url,
+        token: parsed.token ?? GATEWAY_DEFAULTS.token,
+        password: '',
+        deviceToken: parsed.deviceToken ?? GATEWAY_DEFAULTS.deviceToken,
+        scopes: parsed.scopes ?? GATEWAY_DEFAULTS.scopes,
+        client: {
+          ...GATEWAY_DEFAULTS.client,
+          ...(parsed.client ?? {}),
+        },
         reconnect: {
           ...GATEWAY_DEFAULTS.reconnect,
           ...parsed.reconnect,
@@ -36,7 +44,11 @@ function loadSettingsFromStorage(): GatewaySettings {
 
 function saveSettingsToStorage(settings: GatewaySettings): void {
   try {
-    localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+    const persisted: GatewaySettings = {
+      ...settings,
+      password: '',
+    };
+    localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(persisted));
   } catch (error) {
     console.warn('[GatewaySettings] Failed to save to localStorage:', error);
   }
@@ -45,6 +57,14 @@ function saveSettingsToStorage(settings: GatewaySettings): void {
 function areSettingsEqual(a: GatewaySettings, b: GatewaySettings): boolean {
   return (
     a.url === b.url &&
+    a.token === b.token &&
+    a.deviceToken === b.deviceToken &&
+    JSON.stringify(a.scopes ?? []) === JSON.stringify(b.scopes ?? []) &&
+    a.client.id === b.client.id &&
+    a.client.instanceId === b.client.instanceId &&
+    a.client.version === b.client.version &&
+    a.client.platform === b.client.platform &&
+    a.client.mode === b.client.mode &&
     a.reconnect.maxAttempts === b.reconnect.maxAttempts &&
     a.reconnect.baseDelay === b.reconnect.baseDelay &&
     a.reconnect.maxDelay === b.reconnect.maxDelay &&
@@ -61,11 +81,36 @@ interface GatewaySettingsProviderProps {
 export function GatewaySettingsProvider({ children }: GatewaySettingsProviderProps) {
   const [settings, setSettings] = useState<GatewaySettings>(() => loadSettingsFromStorage());
 
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const gatewayUrl = params.get('gatewayUrl');
+    const token = params.get('token');
+    if (gatewayUrl || token) {
+      setSettings((prev) => {
+        const updated = {
+          ...prev,
+          url: gatewayUrl ?? prev.url,
+          token: token ?? prev.token,
+        };
+        saveSettingsToStorage(updated);
+        return updated;
+      });
+    }
+  }, []);
+
   const updateSettings = useCallback((partial: Partial<GatewaySettings>) => {
     setSettings(prev => {
       const updated = {
         ...prev,
         ...partial,
+        token: partial.token ?? prev.token,
+        password: partial.password ?? prev.password,
+        deviceToken: partial.deviceToken ?? prev.deviceToken,
+        scopes: partial.scopes ?? prev.scopes,
+        client: {
+          ...prev.client,
+          ...(partial.client ?? {}),
+        },
         reconnect: {
           ...prev.reconnect,
           ...(partial.reconnect ?? {}),

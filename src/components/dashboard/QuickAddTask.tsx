@@ -7,7 +7,7 @@ import type { TaskStatus } from '@/types/openclaw';
 
 interface QuickAddTaskProps {
   status: TaskStatus;
-  onAddTask: (title: string, status: TaskStatus) => void;
+  onAddTask: (title: string, status?: TaskStatus) => void;
 }
 
 const MAX_TITLE_LENGTH = 200;
@@ -112,4 +112,3 @@ export function QuickAddTask({ status, onAddTask }: QuickAddTaskProps) {
     </div>
   );
 }
-

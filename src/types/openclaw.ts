@@ -194,3 +194,20 @@ export interface GatewayMessage {
   timestamp?: number;
   data?: Record<string, unknown>;
 }
+
+export interface NodeInfo {
+  id: string;
+  name?: string;
+  status?: string;
+  paired?: boolean;
+  caps?: string[];
+  lastSeen?: Date;
+}
+
+export interface ExecApproval {
+  id: string;
+  status?: string;
+  requestedAt?: Date;
+  request?: string;
+  details?: unknown;
+}

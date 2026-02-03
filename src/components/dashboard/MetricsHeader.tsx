@@ -135,6 +135,7 @@ function ConnectionStatusIndicator({
   const { settings } = useGatewaySettings();
   const status = connectionInfo?.status ?? (gatewayConnected ? 'connected' : 'disconnected');
   const isDemoMode = connectionInfo?.isDemoMode ?? !gatewayConnected;
+  const isPaired = connectionInfo?.devicePaired ?? false;
 
   const getStatusConfig = () => {
     switch (status) {
@@ -213,6 +214,10 @@ function ConnectionStatusIndicator({
               <div className="flex justify-between">
                 <span>URL:</span>
                 <span className="font-mono">{settings.url}</span>
+              </div>
+              <div className="flex justify-between">
+                <span>Pairing:</span>
+                <span>{isPaired ? 'Paired' : 'Pending'}</span>
               </div>
               
               {connectionInfo?.lastConnected && (

@@ -1,4 +1,4 @@
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { formatDistanceToNow } from 'date-fns';
 import {
   MessageSquare,
@@ -15,8 +15,9 @@ import {
   GitPullRequest,
   Hand,
 } from 'lucide-react';
-import { useState, useRef, useEffect } from 'react';
+import { useState } from 'react';
 import { StaggerContainer, StaggerItem } from '@/components/motion/AnimatedContainers';
+import { VirtualList } from '@/components/ui/virtual-list';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import type { ActivityEvent, Agent } from '@/types/openclaw';
@@ -82,20 +83,13 @@ const filterMap: Record<FilterTab, ActivityEvent['type'][]> = {
 export function ActivityFeed({ activities, agents }: ActivityFeedProps) {
   const [filter, setFilter] = useState<FilterTab>('all');
   const [isPaused, setIsPaused] = useState(false);
-  const scrollRef = useRef<HTMLDivElement>(null);
+  const reduceMotion = useReducedMotion();
 
   const getAgent = (agentId?: string) => agents.find(a => a.id === agentId);
 
   const filteredActivities = filter === 'all'
     ? activities
     : activities.filter(a => filterMap[filter].includes(a.type));
-
-  // Auto-scroll effect
-  useEffect(() => {
-    if (!isPaused && scrollRef.current) {
-      scrollRef.current.scrollTop = 0;
-    }
-  }, [activities, isPaused]);
 
   return (
     <motion.div
@@ -130,23 +124,38 @@ export function ActivityFeed({ activities, agents }: ActivityFeedProps) {
 
       {/* Activity List */}
       <div
-        ref={scrollRef}
-        className="flex-1 overflow-y-auto scrollbar-thin"
+        className="flex-1 overflow-hidden"
         onMouseEnter={() => setIsPaused(true)}
         onMouseLeave={() => setIsPaused(false)}
       >
-        <StaggerContainer className="p-3 space-y-2" staggerDelay={0.03}>
-          <AnimatePresence mode="popLayout">
-            {filteredActivities.map((activity) => (
-              <StaggerItem key={activity.id}>
-                <ActivityCard
-                  activity={activity}
-                  agent={getAgent(activity.agentId)}
-                />
-              </StaggerItem>
-            ))}
-          </AnimatePresence>
-        </StaggerContainer>
+        {filteredActivities.length > 60 ? (
+          <VirtualList
+            items={filteredActivities}
+            itemHeight={84}
+            className="h-full scrollbar-thin"
+            getKey={(activity) => activity.id}
+            renderItem={(activity) => (
+              <div className="px-3 py-1">
+                <ActivityCard activity={activity} agent={getAgent(activity.agentId)} />
+              </div>
+            )}
+          />
+        ) : (
+          <div className="flex-1 overflow-y-auto scrollbar-thin">
+            <StaggerContainer className="p-3 space-y-2" staggerDelay={reduceMotion ? 0 : 0.03}>
+              <AnimatePresence mode={reduceMotion ? 'sync' : 'popLayout'}>
+                {filteredActivities.map((activity) => (
+                  <StaggerItem key={activity.id}>
+                    <ActivityCard
+                      activity={activity}
+                      agent={getAgent(activity.agentId)}
+                    />
+                  </StaggerItem>
+                ))}
+              </AnimatePresence>
+            </StaggerContainer>
+          </div>
+        )}
       </div>
     </motion.div>
   );
@@ -163,7 +172,7 @@ function ActivityCard({ activity, agent }: ActivityCardProps) {
 
   return (
     <motion.div
-      className="group relative flex gap-3 rounded-lg p-3 bg-secondary/30 hover:bg-secondary/60 transition-colors"
+      className="group relative flex gap-3 rounded-lg p-3 bg-secondary/30 hover:bg-secondary/60 transition-colors min-h-[68px]"
       layout
       initial={{ opacity: 0, y: -10, scale: 0.98 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}

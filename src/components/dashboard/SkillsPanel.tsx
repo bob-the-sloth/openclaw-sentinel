@@ -1,6 +1,6 @@
 import { motion, AnimatePresence } from 'framer-motion';
 import { Search, Zap, Check, X, ChevronRight, Settings } from 'lucide-react';
-import { useState } from 'react';
+import { useState, useDeferredValue } from 'react';
 import { StaggerContainer, StaggerItem } from '@/components/motion/AnimatedContainers';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
@@ -43,6 +43,7 @@ export function SkillsPanel({
   onCategoryApplied,
 }: SkillsPanelProps) {
   const [search, setSearch] = useState('');
+  const deferredSearch = useDeferredValue(search);
   const [selectedCategory, setSelectedCategory] = useState<SkillCategory | 'all'>('all');
   const initialCategoryApplied = useRef(false);
 
@@ -56,8 +57,8 @@ export function SkillsPanel({
   }, [initialCategory, onCategoryApplied]);
 
   const filteredSkills = skills.filter(skill => {
-    const matchesSearch = skill.name.toLowerCase().includes(search.toLowerCase()) ||
-      skill.description.toLowerCase().includes(search.toLowerCase());
+    const matchesSearch = skill.name.toLowerCase().includes(deferredSearch.toLowerCase()) ||
+      skill.description.toLowerCase().includes(deferredSearch.toLowerCase());
     const matchesCategory = selectedCategory === 'all' || skill.category === selectedCategory;
     return matchesSearch && matchesCategory;
   });
@@ -118,8 +119,8 @@ export function SkillsPanel({
 
       {/* Skills Grid */}
       <div className="flex-1 overflow-y-auto p-3">
-        <StaggerContainer className="grid grid-cols-1 gap-2" staggerDelay={0.03}>
-          <AnimatePresence mode="popLayout">
+        <StaggerContainer className="grid grid-cols-1 gap-2" staggerDelay={filteredSkills.length > 60 ? 0 : 0.03}>
+          <AnimatePresence mode={filteredSkills.length > 60 ? 'sync' : 'popLayout'}>
             {filteredSkills.map((skill) => (
               <StaggerItem key={skill.id}>
                 <SkillCard skill={skill} onToggle={() => onToggleSkill(skill.id)} />
