@@ -206,7 +206,7 @@ export class OpenClawClient {
     }
 
     try {
-      await this.call('connect', params);
+      await this.call('connect', { ...params });
       this.options.onConnectionInfo?.({ status: 'connected', lastError: null });
     } catch (error) {
       this.options.onError?.(error as Error);

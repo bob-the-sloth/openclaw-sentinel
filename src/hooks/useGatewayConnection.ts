@@ -31,6 +31,8 @@ export function useGatewayConnection(options: UseGatewayConnectionOptions = {}):
     messagesReceived: 0,
     lastError: null,
     isDemoMode: true,
+    devicePaired: false,
+    policyTickIntervalMs: null,
   });
 
   const socketRef = useRef<WebSocket | null>(null);

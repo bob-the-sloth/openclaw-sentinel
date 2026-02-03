@@ -58,7 +58,7 @@ class OpenClawStoreImpl {
     const nextPartial = typeof updater === 'function' ? updater(this.state) : updater;
     const nextState = {
       ...this.state,
-      ...(typeof nextPartial === 'function' ? nextPartial(this.state) : nextPartial),
+      ...nextPartial,
     } as OpenClawState;
     this.state = nextState;
     this.listeners.forEach((listener) => listener());
