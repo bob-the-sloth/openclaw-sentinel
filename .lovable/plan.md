@@ -1,156 +1,189 @@
 
-# Add Toast Notifications for Gateway Connection Status Changes
+# Fix Build Errors in OpenClaw Gateway Integration
 
-Notify users in real-time when the gateway connection status changes (connected, disconnected, reconnecting) using toast notifications.
-
----
-
-## Overview
-
-Add automatic toast notifications that fire when the gateway connection transitions between states:
-
-- **Connected**: "Gateway Connected" (success)
-- **Disconnected**: "Gateway Disconnected" (warning) 
-- **Reconnecting**: "Gateway Reconnecting..." (info)
-- **Demo Mode Activated**: When connection fails and falls back to demo mode
+This plan addresses 5 TypeScript build errors across 4 files that arose from recent changes to the WebSocket connection and settings management system.
 
 ---
 
-## Implementation Approach
+## Error Summary
 
-Modify the `handleConnectionChange` callback in `useOpenClawData.ts` to:
-
-1. Track the previous connection status using a ref
-2. Detect meaningful state transitions
-3. Show appropriate toast notifications with icons and colors
-
----
-
-## State Transitions to Notify
-
-| From | To | Toast Message | Type |
-|------|----|---------------|------|
-| Any | `connected` | "Gateway Connected" | Success (green) |
-| `connected` | `disconnected` | "Gateway Disconnected" | Warning (orange) |
-| `connected` | `reconnecting` | "Reconnecting to Gateway..." | Info (blue) |
-| `reconnecting` | `connected` | "Gateway Reconnected" | Success (green) |
-| Any | `disconnected` (max attempts) | "Demo Mode Activated" | Info |
+| File | Line | Error | Cause |
+|------|------|-------|-------|
+| `useGatewayConnection.ts` | 27 | Missing properties in ConnectionInfo | New fields added to interface but not to initial state |
+| `useOpenClawClient.ts` | 322, 351 | useEffect cleanup returns boolean | `Set.delete()` returns boolean, not void |
+| `client.ts` | 209 | ConnectParams not assignable to Record | TypeScript interfaces lack implicit index signatures |
+| `store.ts` | 61 | Expression not callable (never type) | Double-invocation of function causes type narrowing to never |
 
 ---
 
-## Technical Implementation
+## Fix 1: useGatewayConnection.ts - Missing ConnectionInfo Properties
 
-### Update useOpenClawData.ts
+**Problem**: The `ConnectionInfo` interface now includes `devicePaired` and `policyTickIntervalMs`, but the initial state doesn't include them.
 
-```text
-Changes:
-1. Import useToast hook
-2. Add a ref to track previous connection status
-3. Modify handleConnectionChange to:
-   - Compare current vs previous status
-   - Show appropriate toast based on transition
-   - Update the previous status ref
-4. Debounce/filter rapid state changes to avoid toast spam
+**Solution**: Add the missing properties to the initial state object.
+
+```typescript
+// Line 27-34: Add missing properties
+const [connectionInfo, setConnectionInfo] = useState<ConnectionInfo>({
+  status: 'disconnected',
+  reconnectAttempts: 0,
+  lastConnected: null,
+  messagesReceived: 0,
+  lastError: null,
+  isDemoMode: true,
+  devicePaired: false,           // Add this
+  policyTickIntervalMs: null,    // Add this
+});
 ```
 
-### Toast Content Design
+---
 
-| State | Icon | Title | Description |
-|-------|------|-------|-------------|
-| Connected | Wifi | Gateway Connected | Connected to OpenClaw Gateway |
-| Disconnected | WifiOff | Gateway Disconnected | Switching to demo mode |
-| Reconnecting | RefreshCw | Reconnecting... | Attempting to reconnect (2/5) |
-| Demo Mode | Info | Demo Mode Active | Using simulated data |
+## Fix 2: useOpenClawClient.ts - useEffect Cleanup Return Type
+
+**Problem**: The `OpenClawStore.subscribe()` returns `() => boolean` (because `Set.delete()` returns boolean), but React's `useEffect` cleanup must return `void | Destructor` (where Destructor returns void).
+
+**Solution**: Wrap the unsubscribe call to prevent returning the boolean.
+
+```typescript
+// Lines 322-348: Wrap cleanup to return void
+useEffect(() => {
+  let lastStatus = OpenClawStore.getState().connectionInfo.status;
+  const unsubscribe = OpenClawStore.subscribe(() => {
+    // ... existing logic
+  });
+  return () => {
+    unsubscribe();  // Call but don't return the boolean
+  };
+}, [refreshAll, scheduleReconnect]);
+
+// Lines 351-362: Same fix
+useEffect(() => {
+  let lastStatus = OpenClawStore.getState().connectionInfo.status;
+  const unsubscribe = OpenClawStore.subscribe(() => {
+    // ... existing logic
+  });
+  return () => {
+    unsubscribe();
+  };
+}, [settings.deviceToken]);
+```
 
 ---
 
-## File Changes
+## Fix 3: client.ts - ConnectParams Type Compatibility
+
+**Problem**: TypeScript interfaces don't have implicit index signatures, so `ConnectParams` (an interface) cannot be assigned to `Record<string, unknown>`.
+
+**Solution**: Spread the params object to convert it to a plain object with an implicit index signature.
+
+```typescript
+// Line 209: Spread to create Record-compatible object
+await this.call('connect', { ...params });
+```
+
+**Alternative approach** (if preferred): Change `ConnectParams` from `interface` to `type` in protocol.ts:
+
+```typescript
+// In protocol.ts - change interface to type
+export type ConnectParams = {
+  role: 'operator' | 'agent' | 'node';
+  scopes?: string[];
+  // ... rest of properties
+};
+```
+
+---
+
+## Fix 4: store.ts - StateUpdater Function Logic
+
+**Problem**: The `setState` method has a logic error where `nextPartial` could be a function, but then line 61 tries to call it again conditionally, causing TypeScript to narrow the type to `never`.
+
+**Current problematic code**:
+```typescript
+setState = (updater: StateUpdater) => {
+  const nextPartial = typeof updater === 'function' ? updater(this.state) : updater;
+  const nextState = {
+    ...this.state,
+    ...(typeof nextPartial === 'function' ? nextPartial(this.state) : nextPartial),
+  } as OpenClawState;
+  // ...
+};
+```
+
+**Issue**: After line 58, `nextPartial` is already evaluated (it's never a function anymore). But line 61 checks `typeof nextPartial === 'function'` again, which TypeScript knows is impossible, resulting in `never`.
+
+**Solution**: Remove the redundant function check since `nextPartial` is already resolved.
+
+```typescript
+setState = (updater: StateUpdater) => {
+  const nextPartial = typeof updater === 'function' ? updater(this.state) : updater;
+  const nextState = {
+    ...this.state,
+    ...nextPartial,
+  } as OpenClawState;
+  this.state = nextState;
+  this.listeners.forEach((listener) => listener());
+};
+```
+
+---
+
+## Files to Modify
 
 | File | Changes |
 |------|---------|
-| `src/hooks/useOpenClawData.ts` | Add toast notifications on connection status changes |
+| `src/hooks/useGatewayConnection.ts` | Add `devicePaired` and `policyTickIntervalMs` to initial state |
+| `src/hooks/useOpenClawClient.ts` | Wrap subscribe cleanup functions to return void |
+| `src/openclaw/client.ts` | Spread params object for Record compatibility |
+| `src/openclaw/store.ts` | Remove redundant function check in setState |
 
 ---
 
-## Implementation Details
+## Technical Details
 
-### State Tracking Logic
+### TypeScript Interface vs Type Alias
 
-```text
-// Track previous status to detect transitions
-const prevStatusRef = useRef<ConnectionStatus>('disconnected');
+TypeScript interfaces are "open" (can be extended) and don't have implicit index signatures. Type aliases are "closed" and do have implicit index signatures when they only contain known properties.
 
-// In handleConnectionChange:
-const prevStatus = prevStatusRef.current;
-const newStatus = info.status;
+```typescript
+// Interface - NO implicit index signature
+interface Foo { bar: string }
+const foo: Foo = { bar: 'baz' };
+// foo is NOT assignable to Record<string, unknown>
 
-// Only show toast on meaningful transitions
-if (prevStatus !== newStatus) {
-  // Show appropriate toast based on transition
-  if (newStatus === 'connected') {
-    toast({ title: "Gateway Connected", ... });
-  } else if (newStatus === 'disconnected' && info.isDemoMode) {
-    toast({ title: "Demo Mode Active", ... });
-  } else if (newStatus === 'reconnecting') {
-    toast({ title: "Reconnecting...", ... });
-  }
-  
-  prevStatusRef.current = newStatus;
-}
+// Type alias - HAS implicit index signature  
+type Foo = { bar: string }
+const foo: Foo = { bar: 'baz' };
+// foo IS assignable to Record<string, unknown>
 ```
 
-### Avoid Toast Spam
+This is why spreading `{ ...params }` works - it creates a new plain object with an implicit index signature.
 
-- Skip showing "connecting" state (too brief)
-- Don't re-show the same status toast
-- Limit reconnecting toasts (only show on first attempt)
-- Use toast.dismiss() to replace previous connection toasts if needed
+### React useEffect Cleanup
 
----
+React's useEffect expects cleanup functions to return `void`, not a boolean or any other value:
 
-## Visual Mockup
+```typescript
+// Wrong - returns boolean
+useEffect(() => {
+  return someSet.delete(item); // Returns boolean!
+}, []);
 
-```text
-┌────────────────────────────────────────────┐
-│ ✓ Gateway Connected                        │
-│   Connected to OpenClaw Gateway            │
-│   ws://127.0.0.1:18789                     │
-└────────────────────────────────────────────┘
-
-┌────────────────────────────────────────────┐
-│ ⚠ Gateway Disconnected                     │
-│   Switching to demo mode with simulated    │
-│   data                                     │
-└────────────────────────────────────────────┘
-
-┌────────────────────────────────────────────┐
-│ ↻ Reconnecting to Gateway...               │
-│   Attempt 2 of 5                           │
-└────────────────────────────────────────────┘
-
-┌────────────────────────────────────────────┐
-│ ℹ Demo Mode Active                         │
-│   Unable to connect to gateway. Using      │
-│   simulated data.                          │
-└────────────────────────────────────────────┘
+// Correct - returns void
+useEffect(() => {
+  return () => {
+    someSet.delete(item); // Called, but not returned
+  };
+}, []);
 ```
 
 ---
 
-## Edge Cases Handled
+## Implementation Order
 
-1. **Initial load**: Don't show toast on first render (status starts as disconnected)
-2. **Rapid reconnects**: Only show one reconnecting toast per reconnection cycle
-3. **Browser offline**: Show specific "Network offline" message
-4. **Successful reconnect**: Celebrate with "Gateway Reconnected" 
-5. **Settings change**: When user changes gateway URL, show appropriate connection status
+1. Fix `store.ts` first (most fundamental, affects other files)
+2. Fix `useGatewayConnection.ts` (add missing properties)
+3. Fix `client.ts` (spread params for type compatibility)
+4. Fix `useOpenClawClient.ts` (cleanup return types)
 
----
-
-## Implementation Steps
-
-1. Import `useToast` hook into `useOpenClawData.ts`
-2. Add `prevStatusRef` to track previous connection status
-3. Add `isInitialMount` ref to skip first render notification
-4. Update `handleConnectionChange` with toast logic
-5. Add descriptive messages with gateway URL context
+All fixes are independent and can be applied in parallel.
