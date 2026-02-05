@@ -1,0 +1,83 @@
+# Gateway Connection Guide
+
+## Quick Connect URL
+
+Use this URL to connect the web UI to your remote gateway on minimac:
+
+```
+http://localhost:8080/?gatewayUrl=wss%3A%2F%2Fminimac.tail7248b9.ts.net&token=540737c58554b691ff63197499a2f9ba4fd5e194d7c560ae
+```
+
+## URL Parameters
+
+The web UI supports the following query parameters for bootstrap configuration:
+
+| Parameter     | Description                       | Example                                           |
+| ------------- | --------------------------------- | ------------------------------------------------- |
+| `gatewayUrl`  | WebSocket URL (URL-encoded)       | `wss%3A%2F%2Fminimac.tail7248b9.ts.net`           |
+| `token`       | Gateway auth token                | `540737c5...`                                     |
+| `deviceToken` | Device pairing token (optional)   | `abc123...`                                       |
+| `scopes`      | Comma-separated scopes (optional) | `operator.read,operator.write,operator.approvals` |
+
+## Connection Flow
+
+1. **Bootstrap**: Open the URL with query params → Settings saved to localStorage
+2. **Handshake**: Click Settings gear → Test → Protocol v3 handshake with device identity
+3. **Hydration**: On first connect, UI clears demo data and fetches real state via RPC:
+   - `health` → System status
+   - `system-presence` → Active agents
+   - `sessions.list` → All sessions
+   - `skills.list` → Available skills
+   - `node.list` → Connected nodes
+   - `exec.approvals.list` → Pending approvals
+4. **Realtime**: Subscribe to events (`hello-ok`, `agent`, `chat`, `presence`, `health`, `exec.approval.requested`)
+
+## Testing Connection
+
+After opening the bootstrap URL:
+
+1. Open browser DevTools → Network → WS tab
+2. Click the Settings gear icon (top right)
+3. Click **Test** button
+4. Look for:
+   - Green checkmark = Handshake succeeded
+   - Connection status in MetricsHeader shows "Online"
+   - Agent/Task counts update from gateway
+   - Skills/Sessions/Nodes panels populate
+
+## Troubleshooting
+
+### "Connection failed" / "Handshake timeout"
+
+- Verify Tailscale is connected: `tailscale status | grep minimac`
+- Check gateway is running on minimac: `openclaw gateway status`
+- Ping the gateway: `ping minimac.tail7248b9.ts.net`
+
+### "Pairing required"
+
+- Run on minimac: `openclaw devices list`
+- Approve device: `openclaw devices approve <requestId>`
+
+### Token mismatch
+
+- Token in URL must match `~/.openclaw/openclaw.json` → `gateway.remote.token` on bigmac
+- And match `gateway.auth.token` on minimac
+
+## Protocol Reference
+
+**Official Documentation**: https://docs.clawd.bot/gateway/protocol
+
+**Key Constants** (from protocol v3):
+
+- `client.id`: `"cli"` (for operator/UI clients)
+- `client.mode`: `"operator"` (matches role)
+- `minProtocol`/`maxProtocol`: `3`
+- `role`: `"operator"`
+
+## Related Files
+
+- Config source: `~/.openclaw/openclaw.json` (client config)
+- Web UI settings: Browser localStorage key `openclaw.control.settings.v1` (migrates from `openclaw-gateway-settings`)
+- Context provider: `src/contexts/GatewaySettingsContext.tsx`
+- Client implementation: `src/openclaw/client.ts`
+- Protocol definitions: `src/openclaw/protocol.ts`

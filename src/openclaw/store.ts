@@ -1,7 +1,24 @@
-import { useSyncExternalStore, useRef } from 'react';
-import type { Agent, ActivityEvent, Session, Skill, Task, SystemStatus, TranscriptMessage, NodeInfo, ExecApproval } from '@/types/openclaw';
-import type { ConnectionInfo } from '@/config/gateway';
-import { mockAgents, mockTasks, mockSkills, mockActivityEvents, mockSystemStatus, mockSessions } from '@/data/mockData';
+import { useSyncExternalStore, useRef } from "react";
+import type {
+  Agent,
+  ActivityEvent,
+  Session,
+  Skill,
+  Task,
+  SystemStatus,
+  TranscriptMessage,
+  NodeInfo,
+  ExecApproval,
+} from "@/types/openclaw";
+import type { ConnectionInfo } from "@/config/gateway";
+import {
+  mockAgents,
+  mockTasks,
+  mockSkills,
+  mockActivityEvents,
+  mockSystemStatus,
+  mockSessions,
+} from "@/data/mockData";
 
 export interface OpenClawState {
   agents: Agent[];
@@ -19,10 +36,14 @@ export interface OpenClawState {
 
 type Listener = () => void;
 
-type StateUpdater = OpenClawState | ((prev: OpenClawState) => OpenClawState) | Partial<OpenClawState> | ((prev: OpenClawState) => Partial<OpenClawState>);
+type StateUpdater =
+  | OpenClawState
+  | ((prev: OpenClawState) => OpenClawState)
+  | Partial<OpenClawState>
+  | ((prev: OpenClawState) => Partial<OpenClawState>);
 
 const defaultConnectionInfo: ConnectionInfo = {
-  status: 'disconnected',
+  status: "disconnected",
   reconnectAttempts: 0,
   lastConnected: null,
   messagesReceived: 0,
@@ -39,7 +60,10 @@ const initialState: OpenClawState = {
   activities: mockActivityEvents,
   sessions: mockSessions,
   chatBySession: Object.fromEntries(
-    mockSessions.map((session) => [session.sessionKey, session.transcript ?? []])
+    mockSessions.map((session) => [
+      session.sessionKey,
+      session.transcript ?? [],
+    ]),
   ),
   systemStatus: mockSystemStatus,
   connectionInfo: defaultConnectionInfo,
@@ -55,7 +79,8 @@ class OpenClawStoreImpl {
   getState = () => this.state;
 
   setState = (updater: StateUpdater) => {
-    const nextPartial = typeof updater === 'function' ? updater(this.state) : updater;
+    const nextPartial =
+      typeof updater === "function" ? updater(this.state) : updater;
     const nextState = {
       ...this.state,
       ...nextPartial,
@@ -74,7 +99,7 @@ export const OpenClawStore = new OpenClawStoreImpl();
 
 function shallowEqual<T>(a: T, b: T): boolean {
   if (Object.is(a, b)) return true;
-  if (typeof a !== 'object' || typeof b !== 'object' || !a || !b) return false;
+  if (typeof a !== "object" || typeof b !== "object" || !a || !b) return false;
   const aKeys = Object.keys(a as object);
   const bKeys = Object.keys(b as object);
   if (aKeys.length !== bKeys.length) return false;
@@ -87,7 +112,7 @@ function shallowEqual<T>(a: T, b: T): boolean {
 
 export function useOpenClawStore<T>(
   selector: (state: OpenClawState) => T,
-  equalityFn: (a: T, b: T) => boolean = shallowEqual
+  equalityFn: (a: T, b: T) => boolean = shallowEqual,
 ) {
   const selectedRef = useRef<T>(selector(OpenClawStore.getState()));
 
@@ -113,20 +138,45 @@ export function resetToDemoState() {
     },
     connectionInfo: {
       ...defaultConnectionInfo,
-      status: 'disconnected',
+      status: "disconnected",
       isDemoMode: true,
     },
   });
 }
 
-export function setChatForSession(sessionKey: string, messages: TranscriptMessage[]) {
+export function setChatForSession(
+  sessionKey: string,
+  messages: TranscriptMessage[],
+) {
   OpenClawStore.setState((prev) => ({
     chatBySession: {
       ...prev.chatBySession,
       [sessionKey]: messages,
     },
     sessions: prev.sessions.map((session) =>
-      session.sessionKey === sessionKey ? { ...session, transcript: messages } : session
+      session.sessionKey === sessionKey
+        ? { ...session, transcript: messages }
+        : session,
     ),
+  }));
+}
+
+export function clearDemoDataForRealConnection() {
+  OpenClawStore.setState((prev) => ({
+    agents: [],
+    missions: [],
+    skills: [],
+    activities: [],
+    sessions: [],
+    chatBySession: {},
+    nodes: [],
+    approvals: [],
+    selectedSessionKey: undefined,
+    systemStatus: {
+      ...prev.systemStatus,
+      activeAgents: 0,
+      tasksInQueue: 0,
+      totalSessions: 0,
+    },
   }));
 }

@@ -1,5 +1,18 @@
-import { createContext, useContext, useState, useEffect, useCallback, useMemo, type ReactNode } from 'react';
-import { GATEWAY_DEFAULTS, SETTINGS_STORAGE_KEY, type GatewaySettings } from '@/config/gateway';
+import {
+  createContext,
+  useContext,
+  useState,
+  useEffect,
+  useCallback,
+  useMemo,
+  type ReactNode,
+} from "react";
+import {
+  GATEWAY_DEFAULTS,
+  SETTINGS_STORAGE_KEY,
+  LEGACY_SETTINGS_STORAGE_KEY,
+  type GatewaySettings,
+} from "@/config/gateway";
 
 interface GatewaySettingsContextValue {
   settings: GatewaySettings;
@@ -8,36 +21,60 @@ interface GatewaySettingsContextValue {
   isModified: boolean;
 }
 
-const GatewaySettingsContext = createContext<GatewaySettingsContextValue | null>(null);
+const GatewaySettingsContext =
+  createContext<GatewaySettingsContextValue | null>(null);
+
+function parseStoredSettings(raw: string): GatewaySettings | null {
+  try {
+    const parsed = JSON.parse(raw);
+    const result = {
+      url: parsed.url ?? GATEWAY_DEFAULTS.url,
+      token: parsed.token ?? GATEWAY_DEFAULTS.token,
+      password: "",
+      deviceToken: parsed.deviceToken ?? GATEWAY_DEFAULTS.deviceToken,
+      scopes: parsed.scopes ?? GATEWAY_DEFAULTS.scopes,
+      client: {
+        // Always use current defaults for system constants (id, mode, version, platform)
+        // These should not be overridden by localStorage
+        ...GATEWAY_DEFAULTS.client,
+        // Only preserve user-customizable fields
+        displayName:
+          parsed.client?.displayName ?? GATEWAY_DEFAULTS.client.displayName,
+      },
+      reconnect: {
+        ...GATEWAY_DEFAULTS.reconnect,
+        ...parsed.reconnect,
+      },
+      heartbeat: {
+        ...GATEWAY_DEFAULTS.heartbeat,
+        ...parsed.heartbeat,
+      },
+    };
+    return result;
+  } catch (error) {
+    console.warn("[GatewaySettings] Failed to parse settings:", error);
+    return null;
+  }
+}
 
 function loadSettingsFromStorage(): GatewaySettings {
   try {
     const stored = localStorage.getItem(SETTINGS_STORAGE_KEY);
     if (stored) {
-      const parsed = JSON.parse(stored);
-      // Merge with defaults to handle any missing fields
-      return {
-        url: parsed.url ?? GATEWAY_DEFAULTS.url,
-        token: parsed.token ?? GATEWAY_DEFAULTS.token,
-        password: '',
-        deviceToken: parsed.deviceToken ?? GATEWAY_DEFAULTS.deviceToken,
-        scopes: parsed.scopes ?? GATEWAY_DEFAULTS.scopes,
-        client: {
-          ...GATEWAY_DEFAULTS.client,
-          ...(parsed.client ?? {}),
-        },
-        reconnect: {
-          ...GATEWAY_DEFAULTS.reconnect,
-          ...parsed.reconnect,
-        },
-        heartbeat: {
-          ...GATEWAY_DEFAULTS.heartbeat,
-          ...parsed.heartbeat,
-        },
-      };
+      const parsed = parseStoredSettings(stored);
+      if (parsed) return parsed;
+    }
+
+    const legacyStored = localStorage.getItem(LEGACY_SETTINGS_STORAGE_KEY);
+    if (legacyStored) {
+      const parsed = parseStoredSettings(legacyStored);
+      if (parsed) {
+        saveSettingsToStorage(parsed);
+        return parsed;
+      }
     }
   } catch (error) {
-    console.warn('[GatewaySettings] Failed to load from localStorage:', error);
+    console.warn("[GatewaySettings] Failed to load from localStorage:", error);
   }
   return GATEWAY_DEFAULTS;
 }
@@ -46,11 +83,11 @@ function saveSettingsToStorage(settings: GatewaySettings): void {
   try {
     const persisted: GatewaySettings = {
       ...settings,
-      password: '',
+      password: "",
     };
     localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(persisted));
   } catch (error) {
-    console.warn('[GatewaySettings] Failed to save to localStorage:', error);
+    console.warn("[GatewaySettings] Failed to save to localStorage:", error);
   }
 }
 
@@ -78,28 +115,52 @@ interface GatewaySettingsProviderProps {
   children: ReactNode;
 }
 
-export function GatewaySettingsProvider({ children }: GatewaySettingsProviderProps) {
-  const [settings, setSettings] = useState<GatewaySettings>(() => loadSettingsFromStorage());
+export function GatewaySettingsProvider({
+  children,
+}: GatewaySettingsProviderProps) {
+  const [settings, setSettings] = useState<GatewaySettings>(() =>
+    loadSettingsFromStorage(),
+  );
 
   useEffect(() => {
+    if (window.top !== window.self) return;
+
     const params = new URLSearchParams(window.location.search);
-    const gatewayUrl = params.get('gatewayUrl');
-    const token = params.get('token');
-    if (gatewayUrl || token) {
+    const gatewayUrl = params.get("gatewayUrl");
+    const token = params.get("token");
+    const deviceToken = params.get("deviceToken");
+    const scopesParam = params.get("scopes");
+
+    if (gatewayUrl || token || deviceToken || scopesParam) {
       setSettings((prev) => {
         const updated = {
           ...prev,
           url: gatewayUrl ?? prev.url,
           token: token ?? prev.token,
+          deviceToken: deviceToken ?? prev.deviceToken,
+          scopes: scopesParam
+            ? scopesParam.split(",").map((s) => s.trim())
+            : prev.scopes,
         };
         saveSettingsToStorage(updated);
         return updated;
       });
+
+      const nextParams = new URLSearchParams(window.location.search);
+      nextParams.delete("gatewayUrl");
+      nextParams.delete("token");
+      nextParams.delete("deviceToken");
+      nextParams.delete("scopes");
+      const nextSearch = nextParams.toString();
+      const nextUrl = nextSearch
+        ? `${window.location.pathname}?${nextSearch}`
+        : window.location.pathname;
+      window.history.replaceState({}, "", nextUrl);
     }
   }, []);
 
   const updateSettings = useCallback((partial: Partial<GatewaySettings>) => {
-    setSettings(prev => {
+    setSettings((prev) => {
       const updated = {
         ...prev,
         ...partial,
@@ -130,14 +191,20 @@ export function GatewaySettingsProvider({ children }: GatewaySettingsProviderPro
     saveSettingsToStorage(GATEWAY_DEFAULTS);
   }, []);
 
-  const isModified = useMemo(() => !areSettingsEqual(settings, GATEWAY_DEFAULTS), [settings]);
+  const isModified = useMemo(
+    () => !areSettingsEqual(settings, GATEWAY_DEFAULTS),
+    [settings],
+  );
 
-  const value = useMemo(() => ({
-    settings,
-    updateSettings,
-    resetToDefaults,
-    isModified,
-  }), [settings, updateSettings, resetToDefaults, isModified]);
+  const value = useMemo(
+    () => ({
+      settings,
+      updateSettings,
+      resetToDefaults,
+      isModified,
+    }),
+    [settings, updateSettings, resetToDefaults, isModified],
+  );
 
   return (
     <GatewaySettingsContext.Provider value={value}>
@@ -149,7 +216,9 @@ export function GatewaySettingsProvider({ children }: GatewaySettingsProviderPro
 export function useGatewaySettings(): GatewaySettingsContextValue {
   const context = useContext(GatewaySettingsContext);
   if (!context) {
-    throw new Error('useGatewaySettings must be used within a GatewaySettingsProvider');
+    throw new Error(
+      "useGatewaySettings must be used within a GatewaySettingsProvider",
+    );
   }
   return context;
 }

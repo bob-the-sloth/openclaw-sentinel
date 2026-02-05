@@ -1,6 +1,17 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { OpenClawClient, type OpenClawClientOptions } from './client';
 import type { GatewaySettings } from '@/config/gateway';
+import { signDevicePayload } from './device';
+
+vi.mock('./device', () => ({
+  getOrCreateDeviceIdentity: vi.fn().mockResolvedValue({
+    id: 'test-device-id',
+    publicKey: 'test-public-key',
+    privateKey: 'test-private-key',
+  }),
+  buildDeviceAuthPayload: vi.fn().mockReturnValue('signed-payload'),
+  signDevicePayload: vi.fn().mockResolvedValue('test-signature'),
+}));
 
 // Mock WebSocket
 class MockWebSocket {
@@ -161,6 +172,93 @@ describe('OpenClawClient', () => {
         })
       );
     });
+
+    it('should send connect immediately for local URLs', async () => {
+      mockSettings.url = 'ws://127.0.0.1:18789';
+      client = new OpenClawClient({ ...mockOptions, settings: mockSettings });
+
+      client.connect();
+      mockWebSocket.triggerOpen();
+
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(mockWebSocket.send).toHaveBeenCalledWith(
+        expect.stringContaining('"method":"connect"')
+      );
+    });
+
+    it('should wait for challenge before sending connect on remote URLs', async () => {
+      mockSettings.url = 'wss://remote-gateway.example';
+      client = new OpenClawClient({ ...mockOptions, settings: mockSettings });
+
+      client.connect();
+      mockWebSocket.triggerOpen();
+
+      expect(mockWebSocket.send).not.toHaveBeenCalled();
+
+      mockWebSocket.simulateMessage({
+        type: 'event',
+        event: 'connect.challenge',
+        payload: { nonce: 'abc123' },
+      });
+
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(mockWebSocket.send).toHaveBeenCalledWith(
+        expect.stringContaining('"method":"connect"')
+      );
+    });
+
+    it('should invoke onHello when connect returns hello-ok payload', async () => {
+      mockSettings.url = 'ws://127.0.0.1:18789';
+      client = new OpenClawClient({ ...mockOptions, settings: mockSettings });
+
+      client.connect();
+      mockWebSocket.triggerOpen();
+
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(mockWebSocket.send).toHaveBeenCalledWith(
+        expect.stringContaining('"method":"connect"')
+      );
+
+      mockWebSocket.simulateMessage({
+        type: 'res',
+        id: 'test-uuid-123',
+        ok: true,
+        payload: {
+          type: 'hello-ok',
+          auth: { deviceToken: 'device-token-123' },
+          policy: { tickIntervalMs: 1000 },
+        },
+      });
+
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(mockOptions.onHello).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'hello-ok' })
+      );
+      expect(mockOptions.onConnectionInfo).toHaveBeenCalledWith(
+        expect.objectContaining({ status: 'connected' })
+      );
+    });
+
+    it('should sign device payload when challenge is received', async () => {
+      mockSettings.url = 'wss://remote-gateway.example';
+      client = new OpenClawClient({ ...mockOptions, settings: mockSettings });
+
+      client.connect();
+      mockWebSocket.triggerOpen();
+
+      mockWebSocket.simulateMessage({
+        type: 'event',
+        event: 'connect.challenge',
+        payload: { nonce: 'abc123' },
+      });
+
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(signDevicePayload).toHaveBeenCalled();
+    });
   });
 
   describe('disconnect', () => {
@@ -261,6 +359,29 @@ describe('OpenClawClient', () => {
       });
 
       await promise;
+    });
+  });
+
+  describe('sequence handling', () => {
+    it('should call onSeqGap when sequence jumps', () => {
+      client.connect();
+      mockWebSocket.triggerOpen();
+
+      mockWebSocket.simulateMessage({
+        type: 'event',
+        event: 'tick',
+        seq: 1,
+        payload: {},
+      });
+
+      mockWebSocket.simulateMessage({
+        type: 'event',
+        event: 'tick',
+        seq: 3,
+        payload: {},
+      });
+
+      expect(mockOptions.onSeqGap).toHaveBeenCalledWith(2, 3);
     });
   });
 
@@ -410,9 +531,11 @@ describe('OpenClawClient', () => {
 
       mockWebSocket.simulateClose(1006, 'Abnormal closure');
 
-      expect(mockOptions.onConnectionInfo).toHaveBeenCalledWith({
-        status: 'disconnected',
-      });
+      expect(mockOptions.onConnectionInfo).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: 'disconnected',
+        })
+      );
     });
 
     it('should reject pending requests on connection close', async () => {

@@ -23,10 +23,46 @@ function ensureDate(value: unknown): Date {
   return new Date();
 }
 
+function deriveAgentStatus(payload: any, existing?: Agent): Agent['status'] {
+  const candidate = payload?.status ?? existing?.status;
+  if (candidate === 'WORKING' || candidate === 'IDLE' || candidate === 'OFFLINE') {
+    return candidate;
+  }
+
+  const reason = typeof payload?.reason === 'string' ? payload.reason.toLowerCase() : '';
+  if (reason.includes('shutdown') || reason.includes('timeout')) {
+    return 'OFFLINE';
+  }
+
+  const lastInputSeconds =
+    typeof payload?.lastInputSeconds === 'number'
+      ? payload.lastInputSeconds
+      : typeof payload?.lastInputSec === 'number'
+        ? payload.lastInputSec
+        : typeof payload?.lastInput === 'number'
+          ? payload.lastInput
+          : null;
+
+  if (typeof lastInputSeconds === 'number') {
+    if (lastInputSeconds <= 30) return 'WORKING';
+    if (lastInputSeconds <= 300) return 'IDLE';
+    return 'OFFLINE';
+  }
+
+  return existing?.status ?? 'IDLE';
+}
+
 export function mapAgent(payload: any, existing?: Agent): Agent {
-  const id = payload?.id ?? payload?.agentId ?? existing?.id ?? `agent-${Math.random()}`;
+  const id =
+    payload?.id ??
+    payload?.agentId ??
+    payload?.instanceId ??
+    existing?.id ??
+    `agent-${Math.random()}`;
+  const displayName =
+    payload?.displayName ?? payload?.name ?? payload?.host ?? payload?.identity?.name;
   const identity = existing?.identity ?? {
-    name: payload?.name ?? payload?.identity?.name ?? id,
+    name: displayName ?? id,
     emoji: payload?.emoji ?? payload?.identity?.emoji ?? '🤖',
     vibe: payload?.vibe ?? payload?.identity?.vibe ?? 'OpenClaw agent',
   };
@@ -34,8 +70,13 @@ export function mapAgent(payload: any, existing?: Agent): Agent {
   return {
     id,
     identity,
-    role: payload?.role ?? existing?.role ?? 'SPC',
-    status: payload?.status ?? existing?.status ?? 'IDLE',
+    role:
+      (payload?.role === 'LEAD' || payload?.role === 'SPC' || payload?.role === 'INT'
+        ? payload.role
+        : payload?.mode === 'operator'
+          ? 'LEAD'
+          : undefined) ?? existing?.role ?? 'SPC',
+    status: deriveAgentStatus(payload, existing),
     soul: payload?.soul ?? existing?.soul ?? defaultSoul,
     memory: payload?.memory ?? existing?.memory ?? defaultMemory,
     workspace: payload?.workspace ?? existing?.workspace ?? `/agents/${id}`,
@@ -176,13 +217,19 @@ export function mapChatMessage(payload: any): TranscriptMessage {
 }
 
 export function mapSystemStatus(payload: any, fallback?: SystemStatus): SystemStatus {
+  const uptimeMs =
+    typeof payload?.uptimeMs === 'number'
+      ? payload.uptimeMs
+      : typeof payload?.uptimeSeconds === 'number'
+        ? payload.uptimeSeconds * 1000
+        : payload?.uptime ?? fallback?.uptime ?? 0;
   return {
     gatewayConnected: payload?.gatewayConnected ?? fallback?.gatewayConnected ?? true,
     gatewayUrl: payload?.gatewayUrl ?? fallback?.gatewayUrl ?? '',
     activeAgents: payload?.activeAgents ?? fallback?.activeAgents ?? 0,
     tasksInQueue: payload?.tasksInQueue ?? fallback?.tasksInQueue ?? 0,
     totalSessions: payload?.totalSessions ?? fallback?.totalSessions ?? 0,
-    uptime: payload?.uptime ?? fallback?.uptime ?? 0,
+    uptime: uptimeMs,
     lastHealthCheck: ensureDate(payload?.lastHealthCheck ?? payload?.timestamp ?? fallback?.lastHealthCheck),
   };
 }

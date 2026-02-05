@@ -30,25 +30,26 @@ export interface GatewaySettings {
 }
 
 const defaultInstanceId =
-  typeof crypto !== 'undefined' && 'randomUUID' in crypto
+  typeof crypto !== "undefined" && "randomUUID" in crypto
     ? crypto.randomUUID()
     : `instance-${Date.now()}`;
 
-const defaultPlatform = typeof navigator !== 'undefined' ? navigator.platform : 'web';
+const defaultPlatform =
+  typeof navigator !== "undefined" ? navigator.platform : "web";
 
 export const GATEWAY_DEFAULTS: GatewaySettings = {
-  url: 'ws://127.0.0.1:18789',
-  token: '',
-  password: '',
-  deviceToken: '',
-  scopes: ['operator'],
+  url: "ws://127.0.0.1:18789",
+  token: "",
+  password: "",
+  deviceToken: "",
+  scopes: ["operator.read", "operator.write", "operator.approvals"],
   client: {
-    id: 'openclaw-mission-control',
+    id: "control-ui",
     instanceId: defaultInstanceId,
-    version: '0.1.0',
+    version: "0.1.0",
     platform: defaultPlatform,
-    mode: 'mission-control',
-    displayName: 'Mission Control',
+    mode: "operator",
+    displayName: "OpenClaw Control",
   },
   reconnect: {
     maxAttempts: 5,
@@ -65,9 +66,14 @@ export const GATEWAY_DEFAULTS: GatewaySettings = {
 // Keep GATEWAY_CONFIG as alias for backwards compatibility
 export const GATEWAY_CONFIG = GATEWAY_DEFAULTS;
 
-export const SETTINGS_STORAGE_KEY = 'openclaw-gateway-settings';
+export const SETTINGS_STORAGE_KEY = "openclaw.control.settings.v1";
+export const LEGACY_SETTINGS_STORAGE_KEY = "openclaw-gateway-settings";
 
-export type ConnectionStatus = 'connecting' | 'connected' | 'disconnected' | 'reconnecting';
+export type ConnectionStatus =
+  | "connecting"
+  | "connected"
+  | "disconnected"
+  | "reconnecting";
 
 export interface ConnectionInfo {
   status: ConnectionStatus;

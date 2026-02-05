@@ -1,21 +1,21 @@
-import { motion } from 'framer-motion';
-import { Activity, Zap, Wifi, WifiOff, RefreshCw, Loader2 } from 'lucide-react';
-import { AnimatedCounter } from '@/components/motion/AnimatedCounter';
-import { StatusIndicator } from '@/components/motion/StatusIndicator';
-import { ThemeToggle } from '@/components/ThemeToggle';
-import { GatewaySettingsDialog } from '@/components/settings/GatewaySettingsDialog';
+import { motion } from "framer-motion";
+import { Activity, Zap, Wifi, WifiOff, RefreshCw, Loader2 } from "lucide-react";
+import { AnimatedCounter } from "@/components/motion/AnimatedCounter";
+import { StatusIndicator } from "@/components/motion/StatusIndicator";
+import { ThemeToggle } from "@/components/ThemeToggle";
+import { GatewaySettingsDialog } from "@/components/settings/GatewaySettingsDialog";
 import {
   Tooltip,
   TooltipContent,
   TooltipProvider,
   TooltipTrigger,
-} from '@/components/ui/tooltip';
-import type { SystemStatus } from '@/types/openclaw';
-import type { ConnectionInfo } from '@/config/gateway';
-import { useGatewaySettings } from '@/contexts/GatewaySettingsContext';
-import { useEffect, useState } from 'react';
-import { formatDistanceToNow } from 'date-fns';
-import { cn } from '@/lib/utils';
+} from "@/components/ui/tooltip";
+import type { SystemStatus } from "@/types/openclaw";
+import type { ConnectionInfo } from "@/config/gateway";
+import { useGatewaySettings } from "@/contexts/GatewaySettingsContext";
+import { useEffect, useState } from "react";
+import { formatDistanceToNow } from "date-fns";
+import { cn } from "@/lib/utils";
 
 interface MetricsHeaderProps {
   systemStatus: SystemStatus;
@@ -23,7 +23,11 @@ interface MetricsHeaderProps {
   onReconnect?: () => void;
 }
 
-export function MetricsHeader({ systemStatus, connectionInfo, onReconnect }: MetricsHeaderProps) {
+export function MetricsHeader({
+  systemStatus,
+  connectionInfo,
+  onReconnect,
+}: MetricsHeaderProps) {
   const [currentTime, setCurrentTime] = useState(new Date());
 
   useEffect(() => {
@@ -32,19 +36,19 @@ export function MetricsHeader({ systemStatus, connectionInfo, onReconnect }: Met
   }, []);
 
   const formatTime = (date: Date) => {
-    return date.toLocaleTimeString('en-US', {
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
+    return date.toLocaleTimeString("en-US", {
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
       hour12: false,
     });
   };
 
   const formatDate = (date: Date) => {
-    return date.toLocaleDateString('en-US', {
-      weekday: 'short',
-      month: 'short',
-      day: 'numeric',
+    return date.toLocaleDateString("en-US", {
+      weekday: "short",
+      month: "short",
+      day: "numeric",
     });
   };
 
@@ -61,7 +65,7 @@ export function MetricsHeader({ systemStatus, connectionInfo, onReconnect }: Met
           <motion.div
             className="flex items-center gap-2"
             whileHover={{ scale: 1.02 }}
-            transition={{ type: 'spring', stiffness: 400 }}
+            transition={{ type: "spring", stiffness: 400 }}
           >
             <span className="text-2xl">🦞</span>
             <h1 className="text-xl font-semibold tracking-tight">OpenClaw</h1>
@@ -101,16 +105,16 @@ export function MetricsHeader({ systemStatus, connectionInfo, onReconnect }: Met
               {formatDate(currentTime)}
             </span>
           </div>
-          
+
           <div className="h-8 w-px bg-border" />
-          
+
           <ThemeToggle />
-          
+
           <GatewaySettingsDialog />
-          
+
           <div className="h-8 w-px bg-border" />
-          
-          <ConnectionStatusIndicator 
+
+          <ConnectionStatusIndicator
             connectionInfo={connectionInfo}
             gatewayConnected={systemStatus.gatewayConnected}
             onReconnect={onReconnect}
@@ -127,46 +131,47 @@ interface ConnectionStatusIndicatorProps {
   onReconnect?: () => void;
 }
 
-function ConnectionStatusIndicator({ 
-  connectionInfo, 
+function ConnectionStatusIndicator({
+  connectionInfo,
   gatewayConnected,
   onReconnect,
 }: ConnectionStatusIndicatorProps) {
   const { settings } = useGatewaySettings();
-  const status = connectionInfo?.status ?? (gatewayConnected ? 'connected' : 'disconnected');
+  const status =
+    connectionInfo?.status ?? (gatewayConnected ? "connected" : "disconnected");
   const isDemoMode = connectionInfo?.isDemoMode ?? !gatewayConnected;
   const isPaired = connectionInfo?.devicePaired ?? false;
 
   const getStatusConfig = () => {
     switch (status) {
-      case 'connecting':
+      case "connecting":
         return {
           icon: <Loader2 className="h-4 w-4 animate-spin" />,
-          label: 'Connecting...',
-          colorClass: 'text-status-idle',
-          statusType: 'IDLE' as const,
+          label: "Connecting...",
+          colorClass: "text-status-idle",
+          statusType: "IDLE" as const,
         };
-      case 'connected':
+      case "connected":
         return {
           icon: <Wifi className="h-4 w-4" />,
-          label: 'Online',
-          colorClass: 'text-status-working',
-          statusType: 'WORKING' as const,
+          label: "Online",
+          colorClass: "text-status-working",
+          statusType: "WORKING" as const,
         };
-      case 'reconnecting':
+      case "reconnecting":
         return {
           icon: <RefreshCw className="h-4 w-4 animate-spin" />,
           label: `Reconnecting (${connectionInfo?.reconnectAttempts ?? 0}/5)`,
-          colorClass: 'text-orange-500',
-          statusType: 'IDLE' as const,
+          colorClass: "text-orange-500",
+          statusType: "IDLE" as const,
         };
-      case 'disconnected':
+      case "disconnected":
       default:
         return {
           icon: <WifiOff className="h-4 w-4" />,
-          label: isDemoMode ? 'Demo Mode' : 'Offline',
-          colorClass: 'text-status-offline',
-          statusType: 'OFFLINE' as const,
+          label: isDemoMode ? "Demo Mode" : "Offline",
+          colorClass: "text-status-offline",
+          statusType: "OFFLINE" as const,
         };
     }
   };
@@ -181,14 +186,15 @@ function ConnectionStatusIndicator({
             className={cn(
               "flex items-center gap-2 px-3 py-1.5 rounded-full",
               "bg-secondary/50 hover:bg-secondary transition-colors",
-              "cursor-pointer"
+              "cursor-pointer",
             )}
             whileHover={{ scale: 1.05 }}
             onClick={() => {
-              if (status === 'disconnected' && onReconnect) {
+              if (status === "disconnected" && onReconnect) {
                 onReconnect();
               }
             }}
+            data-testid="connection-status"
           >
             <StatusIndicator status={config.statusType} size="sm" />
             <span className={config.colorClass}>{config.icon}</span>
@@ -201,15 +207,20 @@ function ConnectionStatusIndicator({
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <span className="font-semibold">OpenClaw Gateway</span>
-              <span className={cn("text-xs font-medium px-2 py-0.5 rounded-full", {
-                'bg-status-working/20 text-status-working': status === 'connected',
-                'bg-status-idle/20 text-status-idle': status === 'connecting' || status === 'reconnecting',
-                'bg-status-offline/20 text-status-offline': status === 'disconnected',
-              })}>
+              <span
+                className={cn("text-xs font-medium px-2 py-0.5 rounded-full", {
+                  "bg-status-working/20 text-status-working":
+                    status === "connected",
+                  "bg-status-idle/20 text-status-idle":
+                    status === "connecting" || status === "reconnecting",
+                  "bg-status-offline/20 text-status-offline":
+                    status === "disconnected",
+                })}
+              >
                 {status.charAt(0).toUpperCase() + status.slice(1)}
               </span>
             </div>
-            
+
             <div className="space-y-1 text-xs text-muted-foreground">
               <div className="flex justify-between">
                 <span>URL:</span>
@@ -217,23 +228,27 @@ function ConnectionStatusIndicator({
               </div>
               <div className="flex justify-between">
                 <span>Pairing:</span>
-                <span>{isPaired ? 'Paired' : 'Pending'}</span>
+                <span>{isPaired ? "Paired" : "Pending"}</span>
               </div>
-              
+
               {connectionInfo?.lastConnected && (
                 <div className="flex justify-between">
                   <span>Last connected:</span>
-                  <span>{formatDistanceToNow(connectionInfo.lastConnected, { addSuffix: true })}</span>
+                  <span>
+                    {formatDistanceToNow(connectionInfo.lastConnected, {
+                      addSuffix: true,
+                    })}
+                  </span>
                 </div>
               )}
-              
+
               {connectionInfo && connectionInfo.messagesReceived > 0 && (
                 <div className="flex justify-between">
                   <span>Messages received:</span>
                   <span>{connectionInfo.messagesReceived}</span>
                 </div>
               )}
-              
+
               {connectionInfo?.lastError && (
                 <div className="flex justify-between text-destructive">
                   <span>Error:</span>
@@ -246,8 +261,10 @@ function ConnectionStatusIndicator({
               <div className="pt-2 border-t border-border">
                 <p className="text-xs text-muted-foreground">
                   Running in demo mode with simulated data.
-                  {status === 'disconnected' && onReconnect && (
-                    <span className="block mt-1 text-primary">Click to retry connection.</span>
+                  {status === "disconnected" && onReconnect && (
+                    <span className="block mt-1 text-primary">
+                      Click to retry connection.
+                    </span>
                   )}
                 </p>
               </div>
@@ -270,8 +287,8 @@ function MetricPill({ icon, value, label, color }: MetricPillProps) {
   return (
     <motion.div
       className="flex items-center gap-3 rounded-full bg-secondary/50 px-4 py-2"
-      whileHover={{ scale: 1.02, backgroundColor: 'hsl(var(--secondary))' }}
-      transition={{ type: 'spring', stiffness: 400 }}
+      whileHover={{ scale: 1.02, backgroundColor: "hsl(var(--secondary))" }}
+      transition={{ type: "spring", stiffness: 400 }}
     >
       <span className={color}>{icon}</span>
       <div className="flex items-baseline gap-2">

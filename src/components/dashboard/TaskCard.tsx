@@ -1,17 +1,31 @@
-import { motion } from 'framer-motion';
-import { formatDistanceToNow } from 'date-fns';
-import { GripVertical, Clock, Tag, User, X, MessageSquare, Hand, GitPullRequest } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
-import { Avatar, AvatarFallback } from '@/components/ui/avatar';
-import { Tooltip, TooltipContent, TooltipTrigger, TooltipProvider } from '@/components/ui/tooltip';
-import type { Task, Agent } from '@/types/openclaw';
-import { cn } from '@/lib/utils';
+import { motion } from "framer-motion";
+import { formatDistanceToNow } from "date-fns";
+import {
+  GripVertical,
+  Clock,
+  Tag,
+  User,
+  X,
+  MessageSquare,
+  Hand,
+  GitPullRequest,
+} from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+  TooltipProvider,
+} from "@/components/ui/tooltip";
+import type { Task, Agent } from "@/types/openclaw";
+import { cn } from "@/lib/utils";
 
 const priorityColors = {
-  low: 'bg-muted text-muted-foreground',
-  medium: 'bg-secondary text-secondary-foreground',
-  high: 'bg-accent/20 text-accent',
-  urgent: 'bg-destructive/20 text-destructive',
+  low: "bg-muted text-muted-foreground",
+  medium: "bg-secondary text-secondary-foreground",
+  high: "bg-accent/20 text-accent",
+  urgent: "bg-destructive/20 text-destructive",
 };
 
 interface TaskCardProps {
@@ -24,13 +38,21 @@ interface TaskCardProps {
   onDelete?: (taskId: string) => void;
 }
 
-export function TaskCard({ task, agent, agents = [], isDragging = false, isOverlay = false, isHighlighted = false, onDelete }: TaskCardProps) {
+export function TaskCard({
+  task,
+  agent,
+  agents = [],
+  isDragging = false,
+  isOverlay = false,
+  isHighlighted = false,
+  onDelete,
+}: TaskCardProps) {
   const reviewerAgents = task.reviewerAgentIds
-    ?.map(id => agents.find(a => a.id === id))
+    ?.map((id) => agents.find((a) => a.id === id))
     .filter(Boolean) as Agent[] | undefined;
 
   const assignedByAgent = task.assignedByAgentId
-    ? agents.find(a => a.id === task.assignedByAgentId)
+    ? agents.find((a) => a.id === task.assignedByAgentId)
     : undefined;
 
   const commentCount = task.comments?.length || 0;
@@ -39,17 +61,19 @@ export function TaskCard({ task, agent, agents = [], isDragging = false, isOverl
     <TooltipProvider>
       <motion.div
         className={cn(
-          'group relative bg-card rounded-lg p-3 shadow-soft cursor-grab active:cursor-grabbing',
-          'border border-border/50 hover:border-border hover:shadow-soft-lg',
-          'transition-shadow duration-200',
-          isDragging && 'opacity-50',
-          isOverlay && 'shadow-glow scale-105 rotate-2',
-          isHighlighted && 'ring-2 ring-primary ring-offset-2 ring-offset-background animate-pulse'
+          "group relative bg-card rounded-lg p-3 shadow-soft cursor-grab active:cursor-grabbing",
+          "border border-border/50 hover:border-border hover:shadow-soft-lg",
+          "transition-shadow duration-200",
+          isDragging && "opacity-50",
+          isOverlay && "shadow-glow scale-105 rotate-2",
+          isHighlighted &&
+            "ring-2 ring-primary ring-offset-2 ring-offset-background animate-pulse",
         )}
         layout={!isOverlay}
         initial={false}
         whileHover={!isDragging && !isOverlay ? { y: -2 } : undefined}
         whileTap={!isOverlay ? { scale: 0.98 } : undefined}
+        data-testid={`task-card-${task.id}`}
       >
         {/* Delete Button */}
         {onDelete && !isOverlay && (
@@ -58,9 +82,10 @@ export function TaskCard({ task, agent, agents = [], isDragging = false, isOverl
               e.stopPropagation();
               onDelete(task.id);
             }}
-            className="absolute top-2 right-2 z-10 opacity-0 group-hover:opacity-100 
-                       p-1 rounded-full bg-destructive/10 hover:bg-destructive/20 
+            className="absolute top-2 right-2 z-10 opacity-0 group-hover:opacity-100
+                       p-1 rounded-full bg-destructive/10 hover:bg-destructive/20
                        text-destructive transition-all duration-200 hover:scale-110"
+            data-testid={`task-delete-${task.id}`}
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -73,17 +98,23 @@ export function TaskCard({ task, agent, agents = [], isDragging = false, isOverl
 
         {/* Priority Badge & Assignment Type */}
         <div className="flex items-center justify-between mb-2 gap-2">
-          <Badge className={cn('text-[10px] px-1.5', priorityColors[task.priority])}>
+          <Badge
+            className={cn("text-[10px] px-1.5", priorityColors[task.priority])}
+          >
             {task.priority}
           </Badge>
-          {task.assignmentType && task.assignmentType !== 'created' && (
+          {task.assignmentType && task.assignmentType !== "created" && (
             <Tooltip>
               <TooltipTrigger asChild>
-                <div className={cn(
-                  'flex items-center gap-1 text-[10px]',
-                  task.assignmentType === 'claimed' ? 'text-role-integrator' : 'text-role-lead'
-                )}>
-                  {task.assignmentType === 'claimed' ? (
+                <div
+                  className={cn(
+                    "flex items-center gap-1 text-[10px]",
+                    task.assignmentType === "claimed"
+                      ? "text-role-integrator"
+                      : "text-role-lead",
+                  )}
+                >
+                  {task.assignmentType === "claimed" ? (
                     <Hand className="h-3 w-3" />
                   ) : (
                     <GitPullRequest className="h-3 w-3" />
@@ -91,21 +122,18 @@ export function TaskCard({ task, agent, agents = [], isDragging = false, isOverl
                 </div>
               </TooltipTrigger>
               <TooltipContent>
-                {task.assignmentType === 'claimed' 
-                  ? 'Self-claimed task'
-                  : assignedByAgent 
+                {task.assignmentType === "claimed"
+                  ? "Self-claimed task"
+                  : assignedByAgent
                     ? `Assigned by ${assignedByAgent.identity.name}`
-                    : 'Assigned task'
-                }
+                    : "Assigned task"}
               </TooltipContent>
             </Tooltip>
           )}
         </div>
 
         {/* Title */}
-        <h4 className="font-medium text-sm mb-1 line-clamp-2">
-          {task.title}
-        </h4>
+        <h4 className="font-medium text-sm mb-1 line-clamp-2">{task.title}</h4>
 
         {/* Description */}
         <p className="text-xs text-muted-foreground line-clamp-2 mb-3">
@@ -116,7 +144,11 @@ export function TaskCard({ task, agent, agents = [], isDragging = false, isOverl
         {task.tags.length > 0 && (
           <div className="flex flex-wrap gap-1 mb-3">
             {task.tags.slice(0, 3).map((tag) => (
-              <Badge key={tag} variant="outline" className="text-[10px] px-1.5 py-0">
+              <Badge
+                key={tag}
+                variant="outline"
+                className="text-[10px] px-1.5 py-0"
+              >
                 <Tag className="h-2.5 w-2.5 mr-1" />
                 {tag}
               </Badge>
@@ -136,10 +168,15 @@ export function TaskCard({ task, agent, agents = [], isDragging = false, isOverl
               <Tooltip>
                 <TooltipTrigger asChild>
                   <div className="flex items-center gap-1">
-                    <span className="text-[10px] text-muted-foreground">Reviewers:</span>
+                    <span className="text-[10px] text-muted-foreground">
+                      Reviewers:
+                    </span>
                     <div className="flex -space-x-1">
                       {reviewerAgents.slice(0, 3).map((reviewer) => (
-                        <Avatar key={reviewer.id} className="h-4 w-4 border border-background">
+                        <Avatar
+                          key={reviewer.id}
+                          className="h-4 w-4 border border-background"
+                        >
                           <AvatarFallback className="text-[8px] bg-secondary">
                             {reviewer.identity.emoji}
                           </AvatarFallback>
@@ -154,7 +191,7 @@ export function TaskCard({ task, agent, agents = [], isDragging = false, isOverl
                   </div>
                 </TooltipTrigger>
                 <TooltipContent>
-                  {reviewerAgents.map(r => r.identity.name).join(', ')}
+                  {reviewerAgents.map((r) => r.identity.name).join(", ")}
                 </TooltipContent>
               </Tooltip>
             )}
@@ -167,7 +204,7 @@ export function TaskCard({ task, agent, agents = [], isDragging = false, isOverl
                   </div>
                 </TooltipTrigger>
                 <TooltipContent>
-                  {commentCount} agent comment{commentCount !== 1 ? 's' : ''}
+                  {commentCount} agent comment{commentCount !== 1 ? "s" : ""}
                 </TooltipContent>
               </Tooltip>
             )}

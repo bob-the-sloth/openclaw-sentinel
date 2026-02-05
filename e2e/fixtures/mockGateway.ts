@@ -1,0 +1,396 @@
+import { Page } from "@playwright/test";
+
+/**
+ * Mock OpenClaw Gateway WebSocket server for E2E testing.
+ * Implements the protocol defined in src/openclaw/protocol.ts
+ */
+
+export interface MockGatewayState {
+  agents?: any[];
+  skills?: any[];
+  sessions?: any[];
+  missions?: any[];
+  nodes?: any[];
+  approvals?: any[];
+  health?: any;
+}
+
+const DEFAULT_STATE: MockGatewayState = {
+  agents: [
+    {
+      id: "agent-001",
+      name: "Claude Prime",
+      emoji: "🧠",
+      identity: {
+        name: "Claude Prime",
+        emoji: "🧠",
+        vibe: "Test agent vibe",
+      },
+      role: "LEAD",
+      status: "WORKING",
+      activeSessions: 2,
+      totalTokens: 150000,
+      skills: ["nano-banana-pro"],
+      createdAt: new Date().toISOString(),
+      lastActive: new Date().toISOString(),
+    },
+    {
+      id: "agent-002",
+      name: "CodeForge",
+      emoji: "⚡",
+      identity: {
+        name: "CodeForge",
+        emoji: "⚡",
+        vibe: "Code specialist",
+      },
+      role: "SPC",
+      status: "IDLE",
+      activeSessions: 0,
+      totalTokens: 50000,
+      skills: ["code-interpreter"],
+      createdAt: new Date().toISOString(),
+      lastActive: new Date().toISOString(),
+    },
+  ],
+  skills: [
+    {
+      id: "nano-banana-pro",
+      name: "Nano Banana Pro",
+      description: "High-performance LLM skill",
+      enabled: true,
+      category: "llm",
+      requirements: [
+        { type: "api_key", name: "ANTHROPIC_API_KEY", installed: true },
+      ],
+      icon: "🍌",
+      version: "2.1.0",
+      author: "OpenClaw",
+    },
+    {
+      id: "code-interpreter",
+      name: "Code Interpreter",
+      description: "Execute Python code in sandbox",
+      enabled: true,
+      category: "code",
+      requirements: [{ type: "binary", name: "python3", installed: true }],
+      icon: "🐍",
+      version: "1.3.0",
+      author: "OpenClaw",
+    },
+  ],
+  sessions: [
+    {
+      id: "session-001",
+      sessionKey: "sk-test123",
+      agentId: "agent-001",
+      origin: "cli",
+      status: "active",
+      tokensUsed: 1247,
+      transcript: [],
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    },
+  ],
+  missions: [],
+  nodes: [],
+  approvals: [
+    {
+      id: "approval-001",
+      status: "pending",
+      request: "Execute shell command: rm -rf /tmp/test",
+      requestedAt: new Date().toISOString(),
+    },
+  ],
+  health: {
+    gatewayConnected: true,
+    gatewayUrl: "ws://127.0.0.1:18789",
+    activeAgents: 1,
+    tasksInQueue: 0,
+    totalSessions: 1,
+    uptime: 1000 * 60 * 60,
+    lastHealthCheck: new Date().toISOString(),
+  },
+};
+
+export async function installMockGateway(
+  page: Page,
+  options: { initialState?: Partial<MockGatewayState> } = {},
+) {
+  const state = { ...DEFAULT_STATE, ...options.initialState };
+
+  await page.routeWebSocket("ws://127.0.0.1:18789", (ws) => {
+    ws.onMessage((message) => {
+      try {
+        const frame = JSON.parse(message);
+
+        if (frame.type === "req") {
+          handleRequest(ws, frame, state);
+        }
+      } catch (error) {
+        console.error("[MockGateway] Failed to parse message:", error);
+      }
+    });
+  });
+}
+
+function handleRequest(ws: any, frame: any, state: MockGatewayState) {
+  const { id, method, params } = frame;
+
+  switch (method) {
+    case "connect":
+      // Respond with hello-ok
+      ws.send(
+        JSON.stringify({
+          type: "res",
+          id,
+          ok: true,
+          payload: {
+            type: "hello-ok",
+            auth: {
+              deviceToken: "mock-device-token-123",
+            },
+            policy: {
+              tickIntervalMs: 5000,
+            },
+            uptimeMs: 1000 * 60 * 60,
+          },
+        }),
+      );
+
+      // Emit hello-ok event
+      setTimeout(() => {
+        ws.send(
+          JSON.stringify({
+            type: "event",
+            event: "hello-ok",
+            payload: {
+              auth: { deviceToken: "mock-device-token-123" },
+              policy: { tickIntervalMs: 5000 },
+            },
+            seq: 1,
+          }),
+        );
+      }, 10);
+      break;
+
+    case "health":
+      ws.send(
+        JSON.stringify({
+          type: "res",
+          id,
+          ok: true,
+          payload: state.health,
+        }),
+      );
+      break;
+
+    case "system-presence":
+      ws.send(
+        JSON.stringify({
+          type: "res",
+          id,
+          ok: true,
+          payload: {
+            agents: state.agents,
+            presence: state.agents,
+          },
+        }),
+      );
+      break;
+
+    case "sessions.list":
+      // Combine sessions with missions for proper mapping
+      const sessionsWithMissions = [
+        ...(state.sessions || []),
+        ...(state.missions || []).map((mission) => ({
+          id: mission.id,
+          sessionKey: mission.id,
+          agentId: mission.agentId || "agent-001",
+          origin: "web",
+          status: mission.status || "idle",
+          tokensUsed: 0,
+          transcript: [],
+          createdAt: mission.createdAt,
+          updatedAt: mission.updatedAt,
+          metadata: {
+            title: mission.title,
+          },
+        })),
+      ];
+
+      ws.send(
+        JSON.stringify({
+          type: "res",
+          id,
+          ok: true,
+          payload: {
+            sessions: sessionsWithMissions,
+          },
+        }),
+      );
+      break;
+
+    case "skills.list":
+      ws.send(
+        JSON.stringify({
+          type: "res",
+          id,
+          ok: true,
+          payload: {
+            skills: state.skills,
+          },
+        }),
+      );
+      break;
+
+    case "skills.toggle":
+      const skillId = params?.id;
+      if (skillId && state.skills) {
+        const skill = state.skills.find((s) => s.id === skillId);
+        if (skill) {
+          skill.enabled = !skill.enabled;
+        }
+      }
+      ws.send(
+        JSON.stringify({
+          type: "res",
+          id,
+          ok: true,
+          payload: { success: true },
+        }),
+      );
+      break;
+
+    case "node.list":
+      ws.send(
+        JSON.stringify({
+          type: "res",
+          id,
+          ok: true,
+          payload: {
+            nodes: state.nodes,
+          },
+        }),
+      );
+      break;
+
+    case "exec.approvals.list":
+      ws.send(
+        JSON.stringify({
+          type: "res",
+          id,
+          ok: true,
+          payload: {
+            approvals: state.approvals,
+          },
+        }),
+      );
+      break;
+
+    case "exec.approval.resolve":
+      const approvalId = params?.id;
+      if (approvalId && state.approvals) {
+        state.approvals = state.approvals.filter((a) => a.id !== approvalId);
+      }
+      ws.send(
+        JSON.stringify({
+          type: "res",
+          id,
+          ok: true,
+          payload: { success: true },
+        }),
+      );
+      break;
+
+    case "chat.history":
+      ws.send(
+        JSON.stringify({
+          type: "res",
+          id,
+          ok: true,
+          payload: {
+            messages: [],
+          },
+        }),
+      );
+      break;
+
+    case "chat.send":
+      ws.send(
+        JSON.stringify({
+          type: "res",
+          id,
+          ok: true,
+          payload: { success: true },
+        }),
+      );
+
+      // Emit chat event
+      setTimeout(() => {
+        ws.send(
+          JSON.stringify({
+            type: "event",
+            event: "chat",
+            payload: {
+              sessionKey: params?.sessionKey,
+              message: {
+                id: `msg-${Date.now()}`,
+                role: "assistant",
+                content: "Mock response",
+                timestamp: new Date().toISOString(),
+              },
+            },
+          }),
+        );
+      }, 100);
+      break;
+
+    case "agent":
+      const newMission = {
+        id: `mission-${Date.now()}`,
+        runId: `run-${Date.now()}`,
+        title: params?.input || "New mission",
+        status: "queued",
+        agentId: "agent-001",
+        createdAt: new Date().toISOString(),
+      };
+      if (state.missions) {
+        state.missions.push(newMission);
+      }
+
+      ws.send(
+        JSON.stringify({
+          type: "res",
+          id,
+          ok: true,
+          payload: { runId: newMission.runId },
+        }),
+      );
+
+      // Emit agent event
+      setTimeout(() => {
+        ws.send(
+          JSON.stringify({
+            type: "event",
+            event: "agent",
+            payload: newMission,
+          }),
+        );
+      }, 100);
+      break;
+
+    default:
+      // Unknown method - return error
+      ws.send(
+        JSON.stringify({
+          type: "res",
+          id,
+          ok: false,
+          error: {
+            code: "METHOD_NOT_FOUND",
+            message: `Method ${method} not implemented in mock`,
+          },
+        }),
+      );
+  }
+}

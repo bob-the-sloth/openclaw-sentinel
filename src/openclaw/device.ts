@@ -1,9 +1,9 @@
-import { etc, getPublicKey, sign, utils } from '@noble/ed25519';
-import { sha256 } from '@noble/hashes/sha256';
-import { sha512 } from '@noble/hashes/sha512';
-import { bytesToHex } from '@noble/hashes/utils';
+import { etc, getPublicKey, sign, utils } from "@noble/ed25519";
+import { sha256 } from "@noble/hashes/sha256";
+import { sha512 } from "@noble/hashes/sha512";
+import { bytesToHex } from "@noble/hashes/utils";
 
-const DEVICE_STORAGE_KEY = 'openclaw-device-identity-v1';
+const DEVICE_STORAGE_KEY = "openclaw-device-identity-v1";
 
 // Configure noble hash implementation for browser usage.
 const sha512Sync = (...messages: Uint8Array[]) => {
@@ -21,7 +21,6 @@ const sha512Sync = (...messages: Uint8Array[]) => {
 etc.sha512Sync = sha512Sync;
 etc.sha512Async = async (...messages: Uint8Array[]) => sha512Sync(...messages);
 
-
 export interface StoredDeviceIdentity {
   id: string;
   publicKey: string; // base64
@@ -30,9 +29,18 @@ export interface StoredDeviceIdentity {
 }
 
 function bytesToBase64(bytes: Uint8Array): string {
-  let binary = '';
+  let binary = "";
   bytes.forEach((b) => (binary += String.fromCharCode(b)));
   return btoa(binary);
+}
+
+function bytesToBase64Url(bytes: Uint8Array): string {
+  let binary = "";
+  bytes.forEach((b) => (binary += String.fromCharCode(b)));
+  return btoa(binary)
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
 }
 
 function base64ToBytes(value: string): Uint8Array {
@@ -46,7 +54,7 @@ function base64ToBytes(value: string): Uint8Array {
 
 function computeDeviceId(publicKey: Uint8Array): string {
   const digest = sha256(publicKey);
-  return `device_${bytesToHex(digest).slice(0, 32)}`;
+  return bytesToHex(digest);
 }
 
 export function loadDeviceIdentity(): StoredDeviceIdentity | null {
@@ -57,7 +65,7 @@ export function loadDeviceIdentity(): StoredDeviceIdentity | null {
     if (!parsed?.id || !parsed.publicKey || !parsed.privateKey) return null;
     return parsed;
   } catch (error) {
-    console.warn('[OpenClaw] Failed to load device identity', error);
+    console.warn("[OpenClaw] Failed to load device identity", error);
     return null;
   }
 }
@@ -72,7 +80,7 @@ export async function getOrCreateDeviceIdentity(): Promise<StoredDeviceIdentity>
 
   const identity: StoredDeviceIdentity = {
     id,
-    publicKey: bytesToBase64(publicKey),
+    publicKey: bytesToBase64Url(publicKey),
     privateKey: bytesToBase64(privateKey),
     createdAt: Date.now(),
   };
@@ -80,16 +88,53 @@ export async function getOrCreateDeviceIdentity(): Promise<StoredDeviceIdentity>
   try {
     localStorage.setItem(DEVICE_STORAGE_KEY, JSON.stringify(identity));
   } catch (error) {
-    console.warn('[OpenClaw] Failed to persist device identity', error);
+    console.warn("[OpenClaw] Failed to persist device identity", error);
   }
 
   return identity;
 }
 
-export async function signChallenge(nonce: string, identity: StoredDeviceIdentity): Promise<string> {
-  const message = new TextEncoder().encode(nonce);
+export interface DeviceAuthPayloadParams {
+  deviceId: string;
+  clientId: string;
+  clientMode: string;
+  role: string;
+  scopes: string[];
+  signedAtMs: number;
+  token?: string | null;
+  nonce?: string | null;
+  version?: "v1" | "v2";
+}
+
+export function buildDeviceAuthPayload(
+  params: DeviceAuthPayloadParams,
+): string {
+  const version = params.version ?? (params.nonce ? "v2" : "v1");
+  const scopes = params.scopes.join(",");
+  const token = params.token ?? "";
+  const base = [
+    version,
+    params.deviceId,
+    params.clientId,
+    params.clientMode,
+    params.role,
+    scopes,
+    String(params.signedAtMs),
+    token,
+  ];
+  if (version === "v2") {
+    base.push(params.nonce ?? "");
+  }
+  return base.join("|");
+}
+
+export async function signDevicePayload(
+  payload: string,
+  identity: StoredDeviceIdentity,
+): Promise<string> {
+  const message = new TextEncoder().encode(payload);
   const signature = await sign(message, base64ToBytes(identity.privateKey));
-  return bytesToBase64(signature);
+  return bytesToBase64Url(signature);
 }
 
 export function getDevicePublicKey(identity: StoredDeviceIdentity): string {

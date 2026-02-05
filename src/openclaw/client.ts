@@ -1,6 +1,20 @@
-import { gatewayFrameSchema, type GatewayEvent, type GatewayFrame, type GatewayRequest, type GatewayResponse, type GatewayMethod, type ConnectParams, PROTOCOL_VERSION } from './protocol';
-import { getOrCreateDeviceIdentity, signChallenge } from './device';
-import type { GatewaySettings, ConnectionInfo } from '@/config/gateway';
+import {
+  gatewayFrameSchema,
+  type GatewayEvent,
+  type GatewayFrame,
+  type GatewayRequest,
+  type GatewayResponse,
+  type GatewayMethod,
+  type ConnectParams,
+  PROTOCOL_VERSION,
+  helloOkSchema,
+} from "./protocol";
+import {
+  getOrCreateDeviceIdentity,
+  buildDeviceAuthPayload,
+  signDevicePayload,
+} from "./device";
+import type { GatewaySettings, ConnectionInfo } from "@/config/gateway";
 
 export interface OpenClawClientOptions {
   settings: GatewaySettings;
@@ -16,27 +30,39 @@ export type EventHandler = (event: GatewayEvent) => void;
 export class OpenClawClient {
   private socket: WebSocket | null = null;
   private options: OpenClawClientOptions;
-  private pending = new Map<string, { resolve: (payload: unknown) => void; reject: (error: Error) => void }>();
+  private pending = new Map<
+    string,
+    { resolve: (payload: unknown) => void; reject: (error: Error) => void }
+  >();
   private handlers = new Map<string, Set<EventHandler>>();
   private lastSeq: number | null = null;
   private connectSent = false;
+  private connectFallbackTimer: number | null = null;
 
   constructor(options: OpenClawClientOptions) {
     this.options = options;
   }
 
   connect() {
-    if (this.socket && (this.socket.readyState === WebSocket.OPEN || this.socket.readyState === WebSocket.CONNECTING)) {
+    if (
+      this.socket &&
+      (this.socket.readyState === WebSocket.OPEN ||
+        this.socket.readyState === WebSocket.CONNECTING)
+    ) {
       return;
     }
 
     this.connectSent = false;
     this.socket = new WebSocket(this.options.settings.url);
-    this.options.onConnectionInfo?.({ status: 'connecting', lastError: null });
+    this.options.onConnectionInfo?.({ status: "connecting", lastError: null });
 
     this.socket.onopen = () => {
-      this.options.onConnectionInfo?.({ status: 'connecting', lastConnected: new Date(), isDemoMode: false });
-      this.scheduleConnectFallback();
+      this.options.onConnectionInfo?.({
+        status: "connecting",
+        lastConnected: new Date(),
+        isDemoMode: false,
+      });
+      this.handleOpen();
     };
 
     this.socket.onmessage = (event) => {
@@ -44,25 +70,45 @@ export class OpenClawClient {
     };
 
     this.socket.onerror = () => {
-      this.options.onConnectionInfo?.({ lastError: 'Connection error' });
+      this.options.onConnectionInfo?.({ lastError: "Connection error" });
     };
 
     this.socket.onclose = (event) => {
       this.cleanup();
-      this.options.onConnectionInfo?.({ status: 'disconnected' });
+
+      // Capture close reason for pairing-required and other error cases
+      let errorMessage = event.reason || "Connection closed";
+      if (event.code === 1008) {
+        // 1008 = policy violation, typically pairing required
+        if (event.reason.toLowerCase().includes("pairing")) {
+          errorMessage = `Pairing required. Run: openclaw devices list && openclaw devices approve <requestId>`;
+        }
+      } else if (event.code !== 1000) {
+        // Not a normal close
+        errorMessage = `Connection closed (${event.code}): ${event.reason || "Unknown error"}`;
+      }
+
+      this.options.onConnectionInfo?.({
+        status: "disconnected",
+        lastError: event.code !== 1000 ? errorMessage : null,
+      });
     };
   }
 
   disconnect() {
     this.cleanup();
-    this.socket?.close(1000, 'Client disconnect');
+    this.socket?.close(1000, "Client disconnect");
     this.socket = null;
   }
 
-  async call(method: GatewayMethod, params?: Record<string, unknown>, options?: { idempotencyKey?: string }): Promise<unknown> {
+  async call(
+    method: GatewayMethod,
+    params?: Record<string, unknown>,
+    options?: { idempotencyKey?: string },
+  ): Promise<unknown> {
     const id = crypto.randomUUID();
     const frame: GatewayRequest = {
-      type: 'req',
+      type: "req",
       id,
       method,
       params,
@@ -71,7 +117,7 @@ export class OpenClawClient {
 
     const payload = JSON.stringify(frame);
     if (!this.socket || this.socket.readyState !== WebSocket.OPEN) {
-      throw new Error('Gateway not connected');
+      throw new Error("Gateway not connected");
     }
 
     this.socket.send(payload);
@@ -111,12 +157,12 @@ export class OpenClawClient {
       return;
     }
 
-    if (parsed.type === 'res') {
+    if (parsed.type === "res") {
       this.handleResponse(parsed);
       return;
     }
 
-    if (parsed.type === 'event') {
+    if (parsed.type === "event") {
       this.handleEvent(parsed);
     }
   }
@@ -129,26 +175,30 @@ export class OpenClawClient {
     if (response.ok) {
       pending.resolve(response.payload);
     } else {
-      const message = response.error?.message ?? 'Gateway error';
+      const message = response.error?.message ?? "Gateway error";
       pending.reject(new Error(message));
     }
   }
 
   private async handleEvent(event: GatewayEvent) {
-    if (typeof event.seq === 'number') {
+    if (typeof event.seq === "number") {
       if (this.lastSeq !== null && event.seq > this.lastSeq + 1) {
         this.options.onSeqGap?.(this.lastSeq + 1, event.seq);
       }
       this.lastSeq = event.seq;
     }
 
-    if (event.event === 'connect.challenge' && !this.connectSent) {
-      await this.sendConnect(event.payload as { nonce?: string });
+    if (event.event === "connect.challenge" && !this.connectSent) {
+      if (this.connectFallbackTimer) {
+        window.clearTimeout(this.connectFallbackTimer);
+        this.connectFallbackTimer = null;
+      }
+      await this.sendConnect(event.payload as { nonce?: string; ts?: number });
       return;
     }
 
-    if (event.event === 'hello-ok') {
-      this.options.onConnectionInfo?.({ status: 'connected' });
+    if (event.event === "hello-ok") {
+      this.options.onConnectionInfo?.({ status: "connected" });
       this.options.onHello?.(event.payload);
     }
 
@@ -156,12 +206,28 @@ export class OpenClawClient {
     this.handlers.get(event.event)?.forEach((handler) => handler(event));
   }
 
-  private scheduleConnectFallback() {
-    window.setTimeout(() => {
+  private handleOpen() {
+    if (this.isLocalUrl(this.options.settings.url)) {
+      this.sendConnect();
+      return;
+    }
+
+    this.connectFallbackTimer = window.setTimeout(() => {
       if (!this.connectSent) {
+        // Fallback for gateways that skip connect.challenge (e.g. local allowlist)
         this.sendConnect();
       }
-    }, 500);
+      this.connectFallbackTimer = null;
+    }, 2000);
+  }
+
+  private isLocalUrl(rawUrl: string): boolean {
+    try {
+      const url = new URL(rawUrl);
+      return ["localhost", "127.0.0.1", "::1"].includes(url.hostname);
+    } catch {
+      return rawUrl.startsWith("ws://");
+    }
   }
 
   private async sendConnect(challenge?: { nonce?: string }) {
@@ -171,9 +237,10 @@ export class OpenClawClient {
     const { settings } = this.options;
     const identity = await getOrCreateDeviceIdentity();
 
+    const scopes = settings.scopes ?? [];
     const params: ConnectParams = {
-      role: 'operator',
-      scopes: settings.scopes,
+      role: "operator",
+      scopes,
       auth: {
         token: settings.token || undefined,
         password: settings.password || undefined,
@@ -181,7 +248,6 @@ export class OpenClawClient {
       },
       device: {
         id: identity.id,
-        name: settings.client.displayName,
         publicKey: identity.publicKey,
       },
       client: {
@@ -194,26 +260,52 @@ export class OpenClawClient {
       },
       minProtocol: PROTOCOL_VERSION,
       maxProtocol: PROTOCOL_VERSION,
+      locale: typeof navigator !== "undefined" ? navigator.language : "en-US",
+      userAgent:
+        typeof navigator !== "undefined"
+          ? navigator.userAgent
+          : "openclaw-web/0.1.0",
     };
 
     if (challenge?.nonce) {
+      const signedAt = Date.now();
+      const payload = buildDeviceAuthPayload({
+        deviceId: identity.id,
+        clientId: settings.client.id,
+        clientMode: settings.client.mode,
+        role: "operator",
+        scopes,
+        signedAtMs: signedAt,
+        token: settings.token || null,
+        nonce: challenge.nonce,
+      });
       params.device = {
         ...params.device,
         nonce: challenge.nonce,
-        signedAt: Date.now(),
-        signature: await signChallenge(challenge.nonce, identity),
+        signedAt,
+        signature: await signDevicePayload(payload, identity),
       };
     }
 
     try {
-      await this.call('connect', { ...params });
-      this.options.onConnectionInfo?.({ status: 'connected', lastError: null });
+      const response = await this.call("connect", params);
+      if (helloOkSchema.safeParse(response).success) {
+        this.options.onHello?.(response);
+      }
+      this.options.onConnectionInfo?.({
+        status: "connected",
+        lastError: null,
+      });
     } catch (error) {
       this.options.onError?.(error as Error);
     }
   }
 
   private cleanup() {
+    if (this.connectFallbackTimer) {
+      window.clearTimeout(this.connectFallbackTimer);
+      this.connectFallbackTimer = null;
+    }
     this.pending.forEach(({ reject }, id) => {
       reject(new Error(`Connection closed before response: ${id}`));
     });
