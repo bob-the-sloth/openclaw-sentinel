@@ -226,6 +226,9 @@ export function GatewaySettingsDialog() {
         connectReject = reject;
       });
 
+      let handshakeTimeout: ReturnType<typeof setTimeout> | null = null;
+      let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+
       socket.onopen = async () => {
         try {
           // Import device identity functions
@@ -257,18 +260,14 @@ export function GatewaySettingsDialog() {
             auth: {
               token: formData.token || undefined,
               password: formData.password || undefined,
-              deviceToken: formData.deviceToken || undefined,
             },
             device: {
               id: identity.id,
               publicKey: identity.publicKey,
             },
             client: {
-              id: "control-ui",
+              ...GATEWAY_DEFAULTS.client,
               instanceId: crypto.randomUUID(),
-              version: "0.1.0",
-              platform: navigator.platform,
-              mode: "operator",
               displayName: "Connection Test",
             },
             minProtocol: PROTOCOL_VERSION,
@@ -294,11 +293,11 @@ export function GatewaySettingsDialog() {
           }
 
           // Wait for response (or challenge for remote)
-          const timeout = setTimeout(() => {
+          handshakeTimeout = setTimeout(() => {
             connectReject(new Error("Handshake timeout"));
           }, 15000);
 
-          const fallbackTimer = window.setTimeout(() => {
+          fallbackTimer = window.setTimeout(() => {
             if (!requestId && !isLocal) {
               requestId = crypto.randomUUID();
               socket.send(
@@ -364,7 +363,7 @@ export function GatewaySettingsDialog() {
                 requestId &&
                 message.id === requestId
               ) {
-                clearTimeout(timeout);
+                clearTimeout(handshakeTimeout);
                 clearTimeout(fallbackTimer);
                 if (message.ok) {
                   connectResolve(message.payload);
@@ -380,7 +379,7 @@ export function GatewaySettingsDialog() {
           };
 
           socket.onerror = () => {
-            clearTimeout(timeout);
+            clearTimeout(handshakeTimeout);
             clearTimeout(fallbackTimer);
             connectReject(new Error("WebSocket error during handshake"));
           };
@@ -394,7 +393,7 @@ export function GatewaySettingsDialog() {
       };
 
       socket.onclose = (event) => {
-        clearTimeout(timeout);
+        clearTimeout(handshakeTimeout);
         clearTimeout(fallbackTimer);
         if (
           event.code === 1008 &&

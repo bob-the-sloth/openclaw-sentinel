@@ -244,7 +244,6 @@ export class OpenClawClient {
       auth: {
         token: settings.token || undefined,
         password: settings.password || undefined,
-        deviceToken: settings.deviceToken || undefined,
       },
       device: {
         id: identity.id,

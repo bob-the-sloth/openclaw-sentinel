@@ -5,6 +5,7 @@ import type { GatewayEvent, HelloOk } from "@/openclaw/protocol";
 import { helloOkSchema } from "@/openclaw/protocol";
 import {
   mapAgent,
+  mapAgentFromConfig,
   mapApproval,
   mapChatMessage,
   mapMission,
@@ -146,13 +147,20 @@ export function useOpenClawClient(): OpenClawActions {
           const payload = event.payload as any;
           const agentsPayload = payload?.agents ?? payload?.presence ?? [];
           if (Array.isArray(agentsPayload)) {
-            const agents = agentsPayload.map((item) => mapAgent(item));
-            nextState = {
-              ...nextState,
-              agents: mergeById(nextState.agents, agents, (next, existing) =>
-                mapAgent(next, existing),
-              ),
-            };
+            // Only update agents already known from agents.list — don't add
+            // connected WebSocket clients (operators/nodes) as new agents.
+            const knownIds = new Set(nextState.agents.map((a) => a.id));
+            const updates = agentsPayload
+              .filter((item: any) => knownIds.has(item?.id ?? item?.agentId))
+              .map((item: any) => mapAgent(item));
+            if (updates.length > 0) {
+              nextState = {
+                ...nextState,
+                agents: mergeById(nextState.agents, updates, (next, existing) =>
+                  mapAgent(next, existing),
+                ),
+              };
+            }
           }
         }
 
@@ -306,10 +314,10 @@ export function useOpenClawClient(): OpenClawActions {
     }
 
     try {
-      const [health, presence, sessions, skills, nodes, approvals] =
+      const [health, agentsConfig, sessions, skills, nodes, approvals] =
         await Promise.all([
           client.call("health"),
-          client.call("system-presence"),
+          client.call("agents.list"),
           client.call("sessions.list"),
           client.call("skills.list"),
           client.call("node.list"),
@@ -320,16 +328,12 @@ export function useOpenClawClient(): OpenClawActions {
         systemStatus: mapSystemStatus(health as any, prev.systemStatus),
       }));
 
-      const agentsPayload =
-        (presence as any)?.agents ??
-        (presence as any)?.presence ??
-        (presence as any)?.clients ??
-        [];
-      if (Array.isArray(agentsPayload)) {
-        const agents = agentsPayload.map((item) => mapAgent(item));
+      const agentRows = (agentsConfig as any)?.agents ?? [];
+      if (Array.isArray(agentRows) && agentRows.length > 0) {
+        const agents = agentRows.map((row: any) => mapAgentFromConfig(row));
         OpenClawStore.setState((prev) => ({
           agents: mergeById(prev.agents, agents, (next, existing) =>
-            mapAgent(next, existing),
+            mapAgentFromConfig(next, existing),
           ),
         }));
       }
@@ -407,18 +411,50 @@ export function useOpenClawClient(): OpenClawActions {
         OpenClawStore.setState({ approvals: mappedApprovals });
       }
 
-      OpenClawStore.setState((prev) => ({
-        systemStatus: {
-          ...prev.systemStatus,
-          tasksInQueue: prev.missions.filter(
-            (mission) => mission.status !== "DONE",
-          ).length,
-          activeAgents: prev.agents.filter(
-            (agent) => agent.status !== "OFFLINE",
-          ).length,
-          totalSessions: prev.sessions.length,
-        },
-      }));
+      // Enrich agents with session activity counts
+      OpenClawStore.setState((prev) => {
+        const sessionCountByAgent = new Map<string, number>();
+        const recentActivityByAgent = new Map<string, Date>();
+        for (const session of prev.sessions) {
+          // Extract agent ID from session key (format: "agent:<agentId>:...")
+          const match = session.sessionKey.match(/^agent:([^:]+):/);
+          const agentId = match?.[1] ?? session.agentId;
+          sessionCountByAgent.set(
+            agentId,
+            (sessionCountByAgent.get(agentId) ?? 0) + 1,
+          );
+          const existing = recentActivityByAgent.get(agentId);
+          if (!existing || session.updatedAt > existing) {
+            recentActivityByAgent.set(agentId, session.updatedAt);
+          }
+        }
+
+        const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000);
+        const agents = prev.agents.map((agent) => {
+          const count = sessionCountByAgent.get(agent.id) ?? 0;
+          const lastActivity = recentActivityByAgent.get(agent.id);
+          const status: typeof agent.status =
+            lastActivity && lastActivity > fiveMinutesAgo
+              ? "WORKING"
+              : count > 0
+                ? "IDLE"
+                : agent.status;
+          return { ...agent, activeSessions: count, status };
+        });
+
+        return {
+          agents,
+          systemStatus: {
+            ...prev.systemStatus,
+            tasksInQueue: prev.missions.filter(
+              (mission) => mission.status !== "DONE",
+            ).length,
+            activeAgents: agents.filter((agent) => agent.status !== "OFFLINE")
+              .length,
+            totalSessions: prev.sessions.length,
+          },
+        };
+      });
     } catch (error) {
       console.warn("[OpenClaw] refresh failed", error);
 
@@ -434,6 +470,10 @@ export function useOpenClawClient(): OpenClawActions {
       ) {
         userFriendlyError = "Authentication failed";
         actionableHint = "Check your gateway token in Settings";
+      } else if (errorMessage.toLowerCase().includes("missing scope")) {
+        userFriendlyError = "Insufficient permissions";
+        actionableHint =
+          "Device needs scope approval. Run: openclaw devices approve <deviceId> --scopes operator.read,operator.write,operator.approvals";
       } else if (errorMessage.toLowerCase().includes("pairing")) {
         userFriendlyError = "Device pairing required";
         actionableHint =
@@ -584,9 +624,10 @@ export function useOpenClawClient(): OpenClawActions {
             { sessionKey, text: trimmed },
             { idempotencyKey: crypto.randomUUID() },
           );
-          const responsePayload = response && typeof response === "object"
-            ? (response as Record<string, unknown>)
-            : null;
+          const responsePayload =
+            response && typeof response === "object"
+              ? (response as Record<string, unknown>)
+              : null;
           const responseId =
             responsePayload?.runId ??
             responsePayload?.id ??
@@ -609,9 +650,10 @@ export function useOpenClawClient(): OpenClawActions {
             { input: trimmed },
             { idempotencyKey: crypto.randomUUID() },
           );
-          const responsePayload = response && typeof response === "object"
-            ? (response as Record<string, unknown>)
-            : null;
+          const responsePayload =
+            response && typeof response === "object"
+              ? (response as Record<string, unknown>)
+              : null;
           const responseId =
             responsePayload?.runId ??
             responsePayload?.id ??

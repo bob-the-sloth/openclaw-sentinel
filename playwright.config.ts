@@ -31,5 +31,10 @@ export default defineConfig({
     url: "http://127.0.0.1:8080",
     reuseExistingServer: !process.env.CI,
     timeout: 120 * 1000,
+    env: {
+      ...process.env,
+      VITE_GATEWAY_URL: "ws://127.0.0.1:18789",
+      VITE_GATEWAY_TOKEN: "",
+    },
   },
 });

@@ -69,43 +69,45 @@ export const connectChallengeSchema = z.object({
 
 export type ConnectChallenge = z.infer<typeof connectChallengeSchema>;
 
-export const helloOkSchema = z.object({
-  type: z.literal("hello-ok").optional(),
-  protocol: z.number().optional(),
-  server: z
-    .object({
-      id: z.string().optional(),
-      name: z.string().optional(),
-      version: z.string().optional(),
-      startedAt: z.number().optional(),
-    })
-    .optional(),
-  auth: z
-    .object({
-      deviceToken: z.string().optional(),
-      token: z.string().optional(),
-      role: z.string().optional(),
-      scopes: z.array(z.string()).optional(),
-    })
-    .optional(),
-  snapshot: z
-    .object({
-      presence: z.array(z.unknown()).optional(),
-      health: z.unknown().optional(),
-      stateVersion: z.record(z.number()).optional(),
-      uptimeMs: z.number().optional(),
-    })
-    .optional(),
-  stateVersion: z.record(z.number()).optional(),
-  policy: z
-    .object({
-      tickIntervalMs: z.number().optional(),
-      maxPayloadBytes: z.number().optional(),
-      maxBufferedBytes: z.number().optional(),
-    })
-    .optional(),
-  uptimeMs: z.number().optional(),
-}).passthrough();
+export const helloOkSchema = z
+  .object({
+    type: z.literal("hello-ok").optional(),
+    protocol: z.number().optional(),
+    server: z
+      .object({
+        id: z.string().optional(),
+        name: z.string().optional(),
+        version: z.string().optional(),
+        startedAt: z.number().optional(),
+      })
+      .optional(),
+    auth: z
+      .object({
+        deviceToken: z.string().optional(),
+        token: z.string().optional(),
+        role: z.string().optional(),
+        scopes: z.array(z.string()).optional(),
+      })
+      .optional(),
+    snapshot: z
+      .object({
+        presence: z.array(z.unknown()).optional(),
+        health: z.unknown().optional(),
+        stateVersion: z.record(z.number()).optional(),
+        uptimeMs: z.number().optional(),
+      })
+      .optional(),
+    stateVersion: z.record(z.number()).optional(),
+    policy: z
+      .object({
+        tickIntervalMs: z.number().optional(),
+        maxPayloadBytes: z.number().optional(),
+        maxBufferedBytes: z.number().optional(),
+      })
+      .optional(),
+    uptimeMs: z.number().optional(),
+  })
+  .passthrough();
 
 export type HelloOk = z.infer<typeof helloOkSchema>;
 
@@ -114,6 +116,7 @@ export type GatewayMethod =
   | "health"
   | "system-presence"
   | "status"
+  | "agents.list"
   | "sessions.list"
   | "sessions.patch"
   | "skills.list"
@@ -150,7 +153,6 @@ export interface ConnectParams {
   auth?: {
     token?: string;
     password?: string;
-    deviceToken?: string;
   };
   caps?: string[];
   commands?: string[];

@@ -63,10 +63,16 @@ Custom external store pattern — **not** Redux, Zustand, or any library:
 
 - **Protocol**: WebSocket with JSON frames (req/res/event)
 - **Auth**: Ed25519 device signatures + token-based auth
-- **Default URL**: `ws://127.0.0.1:18789`
-- **Remote**: `wss://minimac.tail7248b9.ts.net` via Tailscale
-- **Bootstrap**: Query params `?gatewayUrl=...&token=...` auto-configure on load
+- **Config**: `VITE_GATEWAY_URL` and `VITE_GATEWAY_TOKEN` env vars (see `.env.example`)
+- **Default URL**: `ws://127.0.0.1:18789` (fallback when no env var set)
+- **Remote**: `wss://clawbob.tail7248b9.ts.net` via Tailscale
+- **Bootstrap**: Query params `?gatewayUrl=...&token=...` override env vars on load
+- **Scopes**: Device must be approved with `operator.read`, `operator.write`, `operator.approvals`
 - **Reconnection**: Exponential backoff (1s → 30s cap, 5 max attempts)
+
+### Agent Discovery
+
+Sentinel uses `agents.list` (not `system-presence`) to populate the agent sidebar. `agents.list` returns **configured AI agents** from gateway config, while `system-presence` returns connected WebSocket clients (operators, nodes). Presence events only update agents already known from `agents.list`.
 
 ### Demo Mode vs Live Mode
 
@@ -138,13 +144,15 @@ CSS layout variables in `src/index.css`:
 - Browser: Chromium only
 - Mock gateway: `e2e/fixtures/mockGateway.ts` — injects WebSocket mocks via `installMockGateway(page)`
 - Auto-starts dev server on `127.0.0.1:8080`
+- `playwright.config.ts` overrides `VITE_GATEWAY_URL` to isolate E2E tests from `.env` credentials
 
 ## Key RPC Methods
 
 | Method                                          | Purpose                               |
 | ----------------------------------------------- | ------------------------------------- |
 | `connect`                                       | Handshake with signed device identity |
-| `system-presence`                               | Fetch active agents                   |
+| `agents.list`                                   | Fetch configured AI agents            |
+| `system-presence`                               | Fetch connected WebSocket clients     |
 | `sessions.list` / `sessions.patch`              | Session management                    |
 | `skills.list` / `skills.toggle`                 | Skills management                     |
 | `node.list` / `node.describe`                   | Node management                       |

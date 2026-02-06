@@ -38,17 +38,17 @@ const defaultPlatform =
   typeof navigator !== "undefined" ? navigator.platform : "web";
 
 export const GATEWAY_DEFAULTS: GatewaySettings = {
-  url: "ws://127.0.0.1:18789",
-  token: "",
+  url: import.meta.env.VITE_GATEWAY_URL || "ws://127.0.0.1:18789",
+  token: import.meta.env.VITE_GATEWAY_TOKEN || "",
   password: "",
   deviceToken: "",
   scopes: ["operator.read", "operator.write", "operator.approvals"],
   client: {
-    id: "control-ui",
+    id: "openclaw-control-ui",
     instanceId: defaultInstanceId,
     version: "0.1.0",
     platform: defaultPlatform,
-    mode: "operator",
+    mode: "ui",
     displayName: "OpenClaw Control",
   },
   reconnect: {

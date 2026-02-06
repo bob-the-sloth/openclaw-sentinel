@@ -198,6 +198,32 @@ function handleRequest(ws: any, frame: any, state: MockGatewayState) {
       );
       break;
 
+    case "agents.list":
+      ws.send(
+        JSON.stringify({
+          type: "res",
+          id,
+          ok: true,
+          payload: {
+            defaultId: state.agents?.[0]?.id ?? "agent-001",
+            mainKey: "main",
+            scope: "test",
+            agents: (state.agents ?? []).map((a) => ({
+              id: a.id,
+              name: a.name,
+              identity: a.identity
+                ? {
+                    name: a.identity.name,
+                    emoji: a.identity.emoji,
+                    theme: a.identity.vibe,
+                  }
+                : undefined,
+            })),
+          },
+        }),
+      );
+      break;
+
     case "sessions.list":
       // Combine sessions with missions for proper mapping
       const sessionsWithMissions = [
