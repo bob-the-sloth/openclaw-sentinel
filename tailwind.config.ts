@@ -2,7 +2,12 @@ import type { Config } from "tailwindcss";
 
 export default {
   darkMode: ["class"],
-  content: ["./pages/**/*.{ts,tsx}", "./components/**/*.{ts,tsx}", "./app/**/*.{ts,tsx}", "./src/**/*.{ts,tsx}"],
+  content: [
+    "./pages/**/*.{ts,tsx}",
+    "./components/**/*.{ts,tsx}",
+    "./app/**/*.{ts,tsx}",
+    "./src/**/*.{ts,tsx}",
+  ],
   prefix: "",
   theme: {
     container: {
@@ -15,20 +20,14 @@ export default {
     extend: {
       fontFamily: {
         sans: [
-          '-apple-system',
-          'BlinkMacSystemFont',
+          "-apple-system",
+          "BlinkMacSystemFont",
           '"SF Pro Display"',
           '"SF Pro Text"',
-          'system-ui',
-          'sans-serif',
+          "system-ui",
+          "sans-serif",
         ],
-        mono: [
-          '"SF Mono"',
-          'Menlo',
-          'Monaco',
-          '"Cascadia Code"',
-          'monospace',
-        ],
+        mono: ['"SF Mono"', "Menlo", "Monaco", '"Cascadia Code"', "monospace"],
       },
       colors: {
         border: "hsl(var(--border))",
@@ -92,10 +91,11 @@ export default {
         sm: "calc(var(--radius) - 4px)",
       },
       boxShadow: {
-        'soft': '0 2px 8px -2px rgba(0, 0, 0, 0.05), 0 4px 16px -4px rgba(0, 0, 0, 0.08)',
-        'soft-lg': '0 4px 16px -4px rgba(0, 0, 0, 0.08), 0 8px 32px -8px rgba(0, 0, 0, 0.12)',
-        'glow': '0 0 20px -5px hsl(var(--accent) / 0.4)',
-        'glow-sm': '0 0 10px -2px hsl(var(--accent) / 0.3)',
+        soft: "0 2px 8px -2px rgba(0, 0, 0, 0.05), 0 4px 16px -4px rgba(0, 0, 0, 0.08)",
+        "soft-lg":
+          "0 4px 16px -4px rgba(0, 0, 0, 0.08), 0 8px 32px -8px rgba(0, 0, 0, 0.12)",
+        glow: "0 0 20px -5px hsl(var(--accent) / 0.4)",
+        "glow-sm": "0 0 10px -2px hsl(var(--accent) / 0.3)",
       },
       keyframes: {
         "accordion-down": {
@@ -131,13 +131,21 @@ export default {
           "0%": { transform: "scale(0.95)", opacity: "0" },
           "100%": { transform: "scale(1)", opacity: "1" },
         },
-        "shimmer": {
+        shimmer: {
           "0%": { backgroundPosition: "-200% 0" },
           "100%": { backgroundPosition: "200% 0" },
         },
         "count-up": {
           "0%": { transform: "translateY(100%)", opacity: "0" },
           "100%": { transform: "translateY(0)", opacity: "1" },
+        },
+        breathe: {
+          "0%, 100%": { transform: "scale(1)", opacity: "0.6" },
+          "50%": { transform: "scale(1.4)", opacity: "0" },
+        },
+        "metric-glow": {
+          "0%, 100%": { boxShadow: "0 0 0 0 hsl(var(--accent) / 0.3)" },
+          "50%": { boxShadow: "0 0 12px 2px hsl(var(--accent) / 0.15)" },
         },
       },
       animation: {
@@ -149,8 +157,10 @@ export default {
         "slide-down": "slide-down 0.3s ease-out",
         "fade-in": "fade-in 0.3s ease-out",
         "scale-in": "scale-in 0.2s ease-out",
-        "shimmer": "shimmer 2s linear infinite",
+        shimmer: "shimmer 2s linear infinite",
         "count-up": "count-up 0.4s ease-out",
+        breathe: "breathe 2.5s ease-in-out infinite",
+        "metric-glow": "metric-glow 3s ease-in-out infinite",
       },
     },
   },

@@ -1,5 +1,5 @@
-import { motion, useMotionValue, useSpring, useTransform } from 'framer-motion';
-import { useEffect, useState } from 'react';
+import { motion, useMotionValue, useSpring, useTransform } from "framer-motion";
+import { useEffect, useState } from "react";
 
 interface AnimatedCounterProps {
   value: number;
@@ -7,14 +7,20 @@ interface AnimatedCounterProps {
   className?: string;
 }
 
-export function AnimatedCounter({ value, duration = 0.8, className }: AnimatedCounterProps) {
+export function AnimatedCounter({
+  value,
+  duration = 0.8,
+  className,
+}: AnimatedCounterProps) {
   const motionValue = useMotionValue(0);
   const springValue = useSpring(motionValue, {
     stiffness: 100,
     damping: 30,
     duration: duration * 1000,
   });
-  const displayValue = useTransform(springValue, (latest) => Math.round(latest));
+  const displayValue = useTransform(springValue, (latest) =>
+    Math.round(latest),
+  );
   const [display, setDisplay] = useState(0);
 
   useEffect(() => {
@@ -22,7 +28,7 @@ export function AnimatedCounter({ value, duration = 0.8, className }: AnimatedCo
   }, [value, motionValue]);
 
   useEffect(() => {
-    const unsubscribe = displayValue.on('change', (latest) => {
+    const unsubscribe = displayValue.on("change", (latest) => {
       setDisplay(latest);
     });
     return unsubscribe;
@@ -30,7 +36,7 @@ export function AnimatedCounter({ value, duration = 0.8, className }: AnimatedCo
 
   return (
     <motion.span
-      className={className}
+      className={`tabular-nums ${className ?? ""}`}
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.3 }}

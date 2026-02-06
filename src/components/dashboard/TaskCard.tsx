@@ -82,7 +82,7 @@ export function TaskCard({
               e.stopPropagation();
               onDelete(task.id);
             }}
-            className="absolute top-2 right-2 z-10 opacity-0 group-hover:opacity-100
+            className="absolute top-2 right-2 z-10 opacity-30 group-hover:opacity-100
                        p-1 rounded-full bg-destructive/10 hover:bg-destructive/20
                        text-destructive transition-all duration-200 hover:scale-110"
             data-testid={`task-delete-${task.id}`}
@@ -99,7 +99,7 @@ export function TaskCard({
         {/* Priority Badge & Assignment Type */}
         <div className="flex items-center justify-between mb-2 gap-2">
           <Badge
-            className={cn("text-[10px] px-1.5", priorityColors[task.priority])}
+            className={cn("text-xs px-1.5", priorityColors[task.priority])}
           >
             {task.priority}
           </Badge>
@@ -108,7 +108,7 @@ export function TaskCard({
               <TooltipTrigger asChild>
                 <div
                   className={cn(
-                    "flex items-center gap-1 text-[10px]",
+                    "flex items-center gap-1 text-xs",
                     task.assignmentType === "claimed"
                       ? "text-role-integrator"
                       : "text-role-lead",
@@ -147,14 +147,14 @@ export function TaskCard({
               <Badge
                 key={tag}
                 variant="outline"
-                className="text-[10px] px-1.5 py-0"
+                className="text-xs px-1.5 py-0"
               >
                 <Tag className="h-2.5 w-2.5 mr-1" />
                 {tag}
               </Badge>
             ))}
             {task.tags.length > 3 && (
-              <Badge variant="outline" className="text-[10px] px-1.5 py-0">
+              <Badge variant="outline" className="text-xs px-1.5 py-0">
                 +{task.tags.length - 3}
               </Badge>
             )}
@@ -168,7 +168,7 @@ export function TaskCard({
               <Tooltip>
                 <TooltipTrigger asChild>
                   <div className="flex items-center gap-1">
-                    <span className="text-[10px] text-muted-foreground">
+                    <span className="text-xs text-muted-foreground">
                       Reviewers:
                     </span>
                     <div className="flex -space-x-1">
@@ -177,13 +177,13 @@ export function TaskCard({
                           key={reviewer.id}
                           className="h-4 w-4 border border-background"
                         >
-                          <AvatarFallback className="text-[8px] bg-secondary">
+                          <AvatarFallback className="text-[10px] bg-secondary">
                             {reviewer.identity.emoji}
                           </AvatarFallback>
                         </Avatar>
                       ))}
                       {reviewerAgents.length > 3 && (
-                        <div className="h-4 w-4 rounded-full bg-muted flex items-center justify-center text-[8px] border border-background">
+                        <div className="h-4 w-4 rounded-full bg-muted flex items-center justify-center text-[10px] border border-background">
                           +{reviewerAgents.length - 3}
                         </div>
                       )}
@@ -200,7 +200,7 @@ export function TaskCard({
                 <TooltipTrigger asChild>
                   <div className="flex items-center gap-1 text-muted-foreground">
                     <MessageSquare className="h-3 w-3" />
-                    <span className="text-[10px]">{commentCount}</span>
+                    <span className="text-xs">{commentCount}</span>
                   </div>
                 </TooltipTrigger>
                 <TooltipContent>
@@ -217,7 +217,7 @@ export function TaskCard({
           {agent ? (
             <div className="flex items-center gap-1.5">
               <Avatar className="h-5 w-5">
-                <AvatarFallback className="text-[10px] bg-secondary">
+                <AvatarFallback className="text-xs bg-secondary">
                   {agent.identity.emoji}
                 </AvatarFallback>
               </Avatar>
@@ -235,7 +235,7 @@ export function TaskCard({
           {/* Time */}
           <div className="flex items-center gap-1 text-muted-foreground">
             <Clock className="h-3 w-3" />
-            <span className="text-[10px]">
+            <span className="text-xs">
               {formatDistanceToNow(task.createdAt, { addSuffix: false })}
             </span>
           </div>

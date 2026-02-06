@@ -44,9 +44,9 @@ test.describe("Approvals", () => {
 
     await page.getByTestId("tab-approvals").click();
 
-    // Should show empty state - use exact text
+    // Should show empty state
     await expect(
-      page.getByText("No pending approvals.", { exact: true }),
+      page.getByText("No pending approvals", { exact: true }),
     ).toBeVisible();
   });
 });

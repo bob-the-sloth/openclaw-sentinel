@@ -84,10 +84,10 @@ test.describe("Agent Detail Page", () => {
     // Sidebar should show Agents heading
     await expect(page.locator("aside").getByText("Agents")).toBeVisible();
 
-    // Check that we have at least 2 agent cards by checking for multiple status indicators
-    const agentCards = page
-      .locator("aside button")
-      .filter({ has: page.locator(".h-10.w-10") });
-    await expect(agentCards).toHaveCount(5); // Default mock has 5 agents from mockData.ts
+    // Check that we have 2 agent cards (from mock gateway default state)
+    const agentCards = page.locator("aside button").filter({
+      has: page.locator("span[class*='h-9']"),
+    });
+    await expect(agentCards).toHaveCount(2);
   });
 });

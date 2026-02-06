@@ -8,7 +8,7 @@ test.describe("Smoke tests", () => {
 
     // Header visible
     await expect(page.getByText("OpenClaw")).toBeVisible();
-    await expect(page.getByText("Mission Control")).toBeVisible();
+    await expect(page.getByText("Sentinel")).toBeVisible();
   });
 
   test("connection becomes Online with mocked gateway", async ({ page }) => {

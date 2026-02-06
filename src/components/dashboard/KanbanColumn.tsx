@@ -5,10 +5,19 @@ import {
 } from "@dnd-kit/sortable";
 import { motion } from "framer-motion";
 import { Badge } from "@/components/ui/badge";
+import { AnimatedCounter } from "@/components/motion/AnimatedCounter";
 import { SortableTaskCard } from "./SortableTaskCard";
 import { QuickAddTask } from "./QuickAddTask";
 import type { Task, Agent, TaskStatus } from "@/types/openclaw";
 import { cn } from "@/lib/utils";
+
+const emptyMessages: Record<TaskStatus, string> = {
+  INBOX: "New missions land here",
+  ASSIGNED: "Drag tasks here to assign",
+  IN_PROGRESS: "Agents will pick up work",
+  REVIEW: "Completed work awaiting review",
+  DONE: "Nothing finished yet",
+};
 
 interface KanbanColumnProps {
   status: TaskStatus;
@@ -53,14 +62,38 @@ export function KanbanColumn({
     >
       {/* Column Header */}
       <div className="flex items-center justify-between mb-3 px-1">
-        <h3 className="font-semibold text-sm">{label}</h3>
-        <Badge
-          variant="secondary"
-          className="text-xs"
-          data-testid={`kanban-count-${status}`}
-        >
-          {tasks.length}
-        </Badge>
+        <div className="flex items-center gap-2">
+          <h3 className="font-semibold text-sm">{label}</h3>
+          <Badge
+            variant="secondary"
+            className="text-xs tabular-nums"
+            data-testid={`kanban-count-${status}`}
+          >
+            <AnimatedCounter value={tasks.length} className="text-xs" />
+          </Badge>
+        </div>
+        {/* Priority distribution bar */}
+        {tasks.length > 0 && (
+          <div className="flex gap-0.5 h-1.5">
+            {(["urgent", "high", "medium", "low"] as const).map((p) => {
+              const count = tasks.filter((t) => t.priority === p).length;
+              if (count === 0) return null;
+              return (
+                <div
+                  key={p}
+                  className={cn(
+                    "rounded-full",
+                    p === "urgent" && "bg-destructive",
+                    p === "high" && "bg-accent",
+                    p === "medium" && "bg-secondary-foreground/40",
+                    p === "low" && "bg-muted-foreground/30",
+                  )}
+                  style={{ width: `${Math.max(count * 6, 4)}px` }}
+                />
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Task Cards */}
@@ -83,13 +116,21 @@ export function KanbanColumn({
         {tasks.length === 0 && (
           <motion.div
             className={cn(
-              "flex items-center justify-center h-24 rounded-lg border-2 border-dashed text-muted-foreground text-sm",
+              "flex flex-col items-center justify-center h-24 rounded-lg border-2 border-dashed",
               isOver ? "border-primary/50 bg-primary/10" : "border-border/50",
             )}
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
           >
-            {isOver ? "Drop here" : "No tasks"}
+            {isOver ? (
+              <span className="text-sm text-primary font-medium">
+                Drop here
+              </span>
+            ) : (
+              <span className="text-xs text-muted-foreground">
+                {emptyMessages[status]}
+              </span>
+            )}
           </motion.div>
         )}
 

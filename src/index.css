@@ -66,6 +66,12 @@
     /* Glass morphism */
     --glass-bg: 0 0% 100% / 0.8;
     --glass-border: 0 0% 100% / 0.2;
+
+    /* Layout dimensions */
+    --header-height: 64px;
+    --sidebar-width: 280px;
+    --sidebar-collapsed: 64px;
+    --activity-width: 360px;
   }
 
   .dark {
@@ -117,6 +123,12 @@
 
     --glass-bg: 222 25% 10% / 0.8;
     --glass-border: 0 0% 100% / 0.1;
+
+    /* Layout dimensions (dark inherits same values) */
+    --header-height: 64px;
+    --sidebar-width: 280px;
+    --sidebar-collapsed: 64px;
+    --activity-width: 360px;
   }
 }
 
@@ -182,5 +194,28 @@
   .scrollbar-thin::-webkit-scrollbar-thumb {
     background-color: hsl(var(--border));
     border-radius: 3px;
+  }
+}
+
+/* Breathe animation for connection pulse */
+@keyframes breathe {
+  0%, 100% { transform: scale(1); opacity: 0.6; }
+  50% { transform: scale(1.4); opacity: 0; }
+}
+
+/* Metric glow for active metric pills */
+@keyframes metric-glow {
+  0%, 100% { box-shadow: 0 0 0 0 hsl(var(--accent) / 0.3); }
+  50% { box-shadow: 0 0 12px 2px hsl(var(--accent) / 0.15); }
+}
+
+/* Accessibility: respect reduced motion preference */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }

@@ -1,13 +1,16 @@
-import { motion, AnimatePresence } from 'framer-motion';
-import { Search, Zap, Check, X, ChevronRight, Settings } from 'lucide-react';
-import { useState, useDeferredValue } from 'react';
-import { StaggerContainer, StaggerItem } from '@/components/motion/AnimatedContainers';
-import { Input } from '@/components/ui/input';
-import { Switch } from '@/components/ui/switch';
-import { Badge } from '@/components/ui/badge';
-import type { Skill, SkillCategory } from '@/types/openclaw';
-import { cn } from '@/lib/utils';
-import { useEffect, useRef } from 'react';
+import { motion, AnimatePresence } from "framer-motion";
+import { Search, Zap, Check, X, ChevronRight, Settings } from "lucide-react";
+import { useState, useDeferredValue } from "react";
+import {
+  StaggerContainer,
+  StaggerItem,
+} from "@/components/motion/AnimatedContainers";
+import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
+import { Badge } from "@/components/ui/badge";
+import type { Skill, SkillCategory } from "@/types/openclaw";
+import { cn } from "@/lib/utils";
+import { useEffect, useRef } from "react";
 
 interface SkillsPanelProps {
   skills: Skill[];
@@ -17,23 +20,23 @@ interface SkillsPanelProps {
 }
 
 const categoryLabels: Record<SkillCategory, string> = {
-  llm: 'Language Models',
-  search: 'Search',
-  code: 'Code',
-  browser: 'Browser',
-  communication: 'Communication',
-  storage: 'Storage',
-  utility: 'Utility',
+  llm: "Language Models",
+  search: "Search",
+  code: "Code",
+  browser: "Browser",
+  communication: "Communication",
+  storage: "Storage",
+  utility: "Utility",
 };
 
 const categoryColors: Record<SkillCategory, string> = {
-  llm: 'bg-role-lead/10 text-role-lead',
-  search: 'bg-accent/10 text-accent',
-  code: 'bg-status-working/10 text-status-working',
-  browser: 'bg-role-specialist/10 text-role-specialist',
-  communication: 'bg-role-integrator/10 text-role-integrator',
-  storage: 'bg-secondary text-secondary-foreground',
-  utility: 'bg-muted text-muted-foreground',
+  llm: "bg-role-lead/10 text-role-lead",
+  search: "bg-accent/10 text-accent",
+  code: "bg-status-working/10 text-status-working",
+  browser: "bg-role-specialist/10 text-role-specialist",
+  communication: "bg-role-integrator/10 text-role-integrator",
+  storage: "bg-secondary text-secondary-foreground",
+  utility: "bg-muted text-muted-foreground",
 };
 
 export function SkillsPanel({
@@ -42,9 +45,11 @@ export function SkillsPanel({
   initialCategory,
   onCategoryApplied,
 }: SkillsPanelProps) {
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search);
-  const [selectedCategory, setSelectedCategory] = useState<SkillCategory | 'all'>('all');
+  const [selectedCategory, setSelectedCategory] = useState<
+    SkillCategory | "all"
+  >("all");
   const initialCategoryApplied = useRef(false);
 
   // Apply initial category from URL param
@@ -56,15 +61,20 @@ export function SkillsPanel({
     }
   }, [initialCategory, onCategoryApplied]);
 
-  const filteredSkills = skills.filter(skill => {
-    const matchesSearch = skill.name.toLowerCase().includes(deferredSearch.toLowerCase()) ||
+  const filteredSkills = skills.filter((skill) => {
+    const matchesSearch =
+      skill.name.toLowerCase().includes(deferredSearch.toLowerCase()) ||
       skill.description.toLowerCase().includes(deferredSearch.toLowerCase());
-    const matchesCategory = selectedCategory === 'all' || skill.category === selectedCategory;
+    const matchesCategory =
+      selectedCategory === "all" || skill.category === selectedCategory;
     return matchesSearch && matchesCategory;
   });
 
-  const categories = ['all', ...Object.keys(categoryLabels)] as (SkillCategory | 'all')[];
-  const enabledCount = skills.filter(s => s.enabled).length;
+  const categories = ["all", ...Object.keys(categoryLabels)] as (
+    | SkillCategory
+    | "all"
+  )[];
+  const enabledCount = skills.filter((s) => s.enabled).length;
 
   return (
     <motion.div
@@ -104,26 +114,34 @@ export function SkillsPanel({
             key={cat}
             onClick={() => setSelectedCategory(cat)}
             className={cn(
-              'shrink-0 px-3 py-1.5 rounded-full text-xs font-medium transition-colors',
+              "shrink-0 px-3 py-1.5 rounded-full text-xs font-medium transition-colors",
               selectedCategory === cat
-                ? 'bg-primary text-primary-foreground'
-                : 'bg-secondary text-secondary-foreground hover:bg-secondary/80'
+                ? "bg-primary text-primary-foreground"
+                : "bg-secondary text-secondary-foreground hover:bg-secondary/80",
             )}
             whileHover={{ scale: 1.02 }}
             whileTap={{ scale: 0.98 }}
           >
-            {cat === 'all' ? 'All' : categoryLabels[cat]}
+            {cat === "all" ? "All" : categoryLabels[cat]}
           </motion.button>
         ))}
       </div>
 
       {/* Skills Grid */}
       <div className="flex-1 overflow-y-auto p-3">
-        <StaggerContainer className="grid grid-cols-1 gap-2" staggerDelay={filteredSkills.length > 60 ? 0 : 0.03}>
-          <AnimatePresence mode={filteredSkills.length > 60 ? 'sync' : 'popLayout'}>
+        <StaggerContainer
+          className="grid grid-cols-1 gap-2"
+          staggerDelay={filteredSkills.length > 60 ? 0 : 0.03}
+        >
+          <AnimatePresence
+            mode={filteredSkills.length > 60 ? "sync" : "popLayout"}
+          >
             {filteredSkills.map((skill) => (
               <StaggerItem key={skill.id}>
-                <SkillCard skill={skill} onToggle={() => onToggleSkill(skill.id)} />
+                <SkillCard
+                  skill={skill}
+                  onToggle={() => onToggleSkill(skill.id)}
+                />
               </StaggerItem>
             ))}
           </AnimatePresence>
@@ -151,14 +169,14 @@ interface SkillCardProps {
 
 function SkillCard({ skill, onToggle }: SkillCardProps) {
   const [expanded, setExpanded] = useState(false);
-  const allRequirementsMet = skill.requirements.every(r => r.installed);
+  const allRequirementsMet = skill.requirements.every((r) => r.installed);
 
   return (
     <motion.div
       className={cn(
-        'rounded-lg border border-border/50 overflow-hidden transition-colors',
-        skill.enabled ? 'bg-card' : 'bg-secondary/30',
-        !allRequirementsMet && 'opacity-75'
+        "rounded-lg border border-border/50 overflow-hidden transition-colors",
+        skill.enabled ? "bg-card" : "bg-secondary/30",
+        !allRequirementsMet && "opacity-75",
       )}
       layout
     >
@@ -168,7 +186,7 @@ function SkillCard({ skill, onToggle }: SkillCardProps) {
         <motion.span
           className="text-2xl"
           animate={{ scale: skill.enabled ? 1 : 0.9 }}
-          transition={{ type: 'spring', stiffness: 400 }}
+          transition={{ type: "spring", stiffness: 400 }}
         >
           {skill.icon}
         </motion.span>
@@ -177,7 +195,9 @@ function SkillCard({ skill, onToggle }: SkillCardProps) {
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2">
             <span className="font-medium text-sm">{skill.name}</span>
-            <Badge className={cn('text-[10px] px-1.5', categoryColors[skill.category])}>
+            <Badge
+              className={cn("text-xs px-1.5", categoryColors[skill.category])}
+            >
               {categoryLabels[skill.category]}
             </Badge>
           </div>
@@ -211,7 +231,7 @@ function SkillCard({ skill, onToggle }: SkillCardProps) {
         {expanded && (
           <motion.div
             initial={{ height: 0, opacity: 0 }}
-            animate={{ height: 'auto', opacity: 1 }}
+            animate={{ height: "auto", opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
             transition={{ duration: 0.2 }}
             className="overflow-hidden"
@@ -220,7 +240,7 @@ function SkillCard({ skill, onToggle }: SkillCardProps) {
               <p className="text-xs text-muted-foreground mb-2">
                 v{skill.version} • by {skill.author}
               </p>
-              
+
               {/* Requirements */}
               <div className="space-y-1">
                 <span className="text-xs font-medium flex items-center gap-1">
@@ -234,10 +254,10 @@ function SkillCard({ skill, onToggle }: SkillCardProps) {
                     ) : (
                       <X className="h-3 w-3 text-destructive" />
                     )}
-                    <span className={req.installed ? '' : 'text-destructive'}>
+                    <span className={req.installed ? "" : "text-destructive"}>
                       {req.name}
                     </span>
-                    <Badge variant="outline" className="text-[10px] px-1">
+                    <Badge variant="outline" className="text-xs px-1">
                       {req.type}
                     </Badge>
                   </div>

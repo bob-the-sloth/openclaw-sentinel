@@ -1,6 +1,6 @@
 import { useState, useCallback, useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
-import { motion } from "framer-motion";
+import { motion, AnimatePresence } from "framer-motion";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import {
   LayoutGrid,
@@ -18,16 +18,19 @@ import { SkillsPanel } from "@/components/dashboard/SkillsPanel";
 import { useOpenClawStore } from "@/openclaw/store";
 import { useOpenClawActions } from "@/openclaw/OpenClawProvider";
 import { useToast } from "@/hooks/use-toast";
+import { useBreakpoint } from "@/hooks/useBreakpoint";
 import { ToastAction } from "@/components/ui/toast";
 import { ChatPanel } from "@/components/control/ChatPanel";
 import { SessionsPanel } from "@/components/control/SessionsPanel";
 import { NodesPanel } from "@/components/control/NodesPanel";
 import { ApprovalsPanel } from "@/components/control/ApprovalsPanel";
+import { Badge } from "@/components/ui/badge";
+import { cn } from "@/lib/utils";
 
 type MainTab =
   | "missions"
-  | "skills"
   | "chat"
+  | "skills"
   | "sessions"
   | "nodes"
   | "approvals";
@@ -72,27 +75,32 @@ export function Dashboard() {
   } = useOpenClawActions();
 
   const { toast } = useToast();
+  const breakpoint = useBreakpoint();
   const [searchParams, setSearchParams] = useSearchParams();
   const [selectedAgentId, setSelectedAgentId] = useState<string | undefined>();
+  const [activityOpen, setActivityOpen] = useState(false);
 
   // Read tab from URL params (for skill category navigation)
   const tabParam = searchParams.get("tab");
   const categoryParam = searchParams.get("category");
   const [mainTab, setMainTab] = useState<MainTab>(() => {
-    if (tabParam === "skills") return "skills";
-    if (tabParam === "chat") return "chat";
-    if (tabParam === "sessions") return "sessions";
-    if (tabParam === "nodes") return "nodes";
-    if (tabParam === "approvals") return "approvals";
-    return "missions";
+    const mapping: Record<string, MainTab> = {
+      missions: "missions",
+      chat: "chat",
+      skills: "skills",
+      sessions: "sessions",
+      nodes: "nodes",
+      approvals: "approvals",
+    };
+    return mapping[tabParam ?? ""] ?? "missions";
   });
 
   useEffect(() => {
     if (!tabParam) return;
     const mapping: Record<string, MainTab> = {
       missions: "missions",
-      skills: "skills",
       chat: "chat",
+      skills: "skills",
       sessions: "sessions",
       nodes: "nodes",
       approvals: "approvals",
@@ -148,7 +156,6 @@ export function Dashboard() {
           </ToastAction>
         ),
         onOpenChange: (open) => {
-          // When toast closes without undo, confirm the deletion
           if (!open && !undoClicked) {
             // no-op for OpenClaw, deletion already applied
           }
@@ -157,6 +164,16 @@ export function Dashboard() {
     },
     [missions, deleteMission, restoreMission, toast],
   );
+
+  // Badge counts for tabs
+  const pendingApprovals = approvals.filter(
+    (a) => !a.status || a.status === "pending",
+  ).length;
+  const activeSessions = sessions.filter((s) => s.status === "active").length;
+  const inboxMissions = missions.filter((m) => m.status === "INBOX").length;
+
+  const showSidebar = breakpoint !== "tablet";
+  const sidebarCollapsedDefault = breakpoint === "laptop";
 
   return (
     <div className="flex flex-col h-screen overflow-hidden bg-background">
@@ -170,11 +187,14 @@ export function Dashboard() {
       {/* Main Content */}
       <div className="flex flex-1 overflow-hidden">
         {/* Left Sidebar - Agents */}
-        <AgentSidebar
-          agents={agents}
-          selectedAgentId={selectedAgentId}
-          onSelectAgent={setSelectedAgentId}
-        />
+        {showSidebar && (
+          <AgentSidebar
+            agents={agents}
+            selectedAgentId={selectedAgentId}
+            onSelectAgent={setSelectedAgentId}
+            defaultCollapsed={sidebarCollapsedDefault}
+          />
+        )}
 
         {/* Center Content */}
         <motion.main
@@ -196,15 +216,15 @@ export function Dashboard() {
                   data-testid="tab-missions"
                 >
                   <LayoutGrid className="h-4 w-4" />
-                  Mission Queue
-                </TabsTrigger>
-                <TabsTrigger
-                  value="skills"
-                  className="gap-2"
-                  data-testid="tab-skills"
-                >
-                  <Zap className="h-4 w-4" />
-                  Skills
+                  {breakpoint !== "tablet" && "Missions"}
+                  {inboxMissions > 0 && (
+                    <Badge
+                      variant="secondary"
+                      className="ml-1 h-5 min-w-[20px] px-1.5 text-xs"
+                    >
+                      {inboxMissions}
+                    </Badge>
+                  )}
                 </TabsTrigger>
                 <TabsTrigger
                   value="chat"
@@ -212,7 +232,15 @@ export function Dashboard() {
                   data-testid="tab-chat"
                 >
                   <MessageSquare className="h-4 w-4" />
-                  Chat
+                  {breakpoint !== "tablet" && "Chat"}
+                </TabsTrigger>
+                <TabsTrigger
+                  value="skills"
+                  className="gap-2"
+                  data-testid="tab-skills"
+                >
+                  <Zap className="h-4 w-4" />
+                  {breakpoint !== "tablet" && "Skills"}
                 </TabsTrigger>
                 <TabsTrigger
                   value="sessions"
@@ -220,7 +248,15 @@ export function Dashboard() {
                   data-testid="tab-sessions"
                 >
                   <Layers className="h-4 w-4" />
-                  Sessions
+                  {breakpoint !== "tablet" && "Sessions"}
+                  {activeSessions > 0 && (
+                    <Badge
+                      variant="secondary"
+                      className="ml-1 h-5 min-w-[20px] px-1.5 text-xs"
+                    >
+                      {activeSessions}
+                    </Badge>
+                  )}
                 </TabsTrigger>
                 <TabsTrigger
                   value="nodes"
@@ -228,7 +264,7 @@ export function Dashboard() {
                   data-testid="tab-nodes"
                 >
                   <Server className="h-4 w-4" />
-                  Nodes
+                  {breakpoint !== "tablet" && "Nodes"}
                 </TabsTrigger>
                 <TabsTrigger
                   value="approvals"
@@ -236,7 +272,15 @@ export function Dashboard() {
                   data-testid="tab-approvals"
                 >
                   <ShieldCheck className="h-4 w-4" />
-                  Approvals
+                  {breakpoint !== "tablet" && "Approvals"}
+                  {pendingApprovals > 0 && (
+                    <Badge
+                      variant="destructive"
+                      className="ml-1 h-5 min-w-[20px] px-1.5 text-xs"
+                    >
+                      {pendingApprovals}
+                    </Badge>
+                  )}
                 </TabsTrigger>
               </TabsList>
             </Tabs>
@@ -302,10 +346,15 @@ export function Dashboard() {
               </div>
             )}
 
-            {/* Right Panel - Activity Feed (always visible) */}
-            <div className="w-80 shrink-0">
-              <ActivityFeed activities={activities} agents={agents} />
-            </div>
+            {/* Right Panel - Collapsible Activity Feed */}
+            {breakpoint === "desktop" && (
+              <ActivityFeed
+                activities={activities}
+                agents={agents}
+                isOpen={activityOpen}
+                onToggle={() => setActivityOpen(!activityOpen)}
+              />
+            )}
           </div>
         </motion.main>
       </div>

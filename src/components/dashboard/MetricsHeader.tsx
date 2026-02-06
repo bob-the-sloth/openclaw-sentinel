@@ -1,7 +1,16 @@
 import { motion } from "framer-motion";
-import { Activity, Zap, Wifi, WifiOff, RefreshCw, Loader2 } from "lucide-react";
+import {
+  Zap,
+  LayoutGrid,
+  Layers,
+  ShieldCheck,
+  Wifi,
+  WifiOff,
+  RefreshCw,
+  Loader2,
+} from "lucide-react";
 import { AnimatedCounter } from "@/components/motion/AnimatedCounter";
-import { StatusIndicator } from "@/components/motion/StatusIndicator";
+import { ConnectionPulse } from "@/components/dashboard/ConnectionPulse";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { GatewaySettingsDialog } from "@/components/settings/GatewaySettingsDialog";
 import {
@@ -10,12 +19,15 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { Badge } from "@/components/ui/badge";
 import type { SystemStatus } from "@/types/openclaw";
-import type { ConnectionInfo } from "@/config/gateway";
+import type { ConnectionInfo, ConnectionStatus } from "@/config/gateway";
 import { useGatewaySettings } from "@/contexts/GatewaySettingsContext";
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { formatDistanceToNow } from "date-fns";
 import { cn } from "@/lib/utils";
+import { useBreakpoint } from "@/hooks/useBreakpoint";
 
 interface MetricsHeaderProps {
   systemStatus: SystemStatus;
@@ -29,6 +41,8 @@ export function MetricsHeader({
   onReconnect,
 }: MetricsHeaderProps) {
   const [currentTime, setCurrentTime] = useState(new Date());
+  const [, setSearchParams] = useSearchParams();
+  const breakpoint = useBreakpoint();
 
   useEffect(() => {
     const timer = setInterval(() => setCurrentTime(new Date()), 1000);
@@ -44,13 +58,37 @@ export function MetricsHeader({
     });
   };
 
-  const formatDate = (date: Date) => {
-    return date.toLocaleDateString("en-US", {
-      weekday: "short",
-      month: "short",
-      day: "numeric",
-    });
+  const navigateToTab = (tab: string) => {
+    setSearchParams({ tab }, { replace: true });
   };
+
+  const status: ConnectionStatus =
+    connectionInfo?.status ??
+    (systemStatus.gatewayConnected ? "connected" : "disconnected");
+  const isDemoMode =
+    connectionInfo?.isDemoMode ?? !systemStatus.gatewayConnected;
+
+  const statusLabel =
+    status === "connected"
+      ? "Online"
+      : status === "connecting"
+        ? "Connecting"
+        : status === "reconnecting"
+          ? "Reconnecting"
+          : isDemoMode
+            ? "Demo"
+            : "Offline";
+
+  const statusColorClass =
+    status === "connected"
+      ? "text-status-working"
+      : status === "connecting" || status === "reconnecting"
+        ? "text-status-idle"
+        : "text-status-error";
+
+  // Responsive: show fewer metrics on smaller screens
+  const showAllMetrics = breakpoint === "desktop";
+  const showClock = breakpoint !== "tablet";
 
   return (
     <motion.header
@@ -59,124 +97,124 @@ export function MetricsHeader({
       animate={{ y: 0, opacity: 1 }}
       transition={{ duration: 0.4, ease: [0.25, 0.1, 0.25, 1] }}
     >
-      <div className="flex items-center justify-between px-6 py-4">
+      <div className="flex items-center justify-between px-6 h-16">
         {/* Left: Logo & Title */}
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-3 shrink-0">
           <motion.div
             className="flex items-center gap-2"
             whileHover={{ scale: 1.02 }}
             transition={{ type: "spring", stiffness: 400 }}
           >
             <span className="text-2xl">🦞</span>
-            <h1 className="text-xl font-semibold tracking-tight">OpenClaw</h1>
+            <div>
+              <h1 className="text-base font-semibold tracking-tight leading-none">
+                OpenClaw
+              </h1>
+              <span className="text-xs text-muted-foreground">Sentinel</span>
+            </div>
           </motion.div>
-          <span className="text-muted-foreground text-sm">Mission Control</span>
         </div>
 
-        {/* Center: Key Metrics */}
-        <div className="flex items-center gap-8">
-          <MetricPill
-            icon={<Zap className="h-4 w-4" />}
-            value={systemStatus.activeAgents}
-            label="AGENTS ACTIVE"
-            color="text-status-working"
-          />
-          <MetricPill
-            icon={<Activity className="h-4 w-4" />}
-            value={systemStatus.tasksInQueue}
-            label="TASKS IN QUEUE"
-            color="text-accent"
-          />
-        </div>
+        {/* Center: Connection Status — primary visual */}
+        <ConnectionBadge
+          status={status}
+          label={statusLabel}
+          colorClass={statusColorClass}
+          connectionInfo={connectionInfo}
+          gatewayConnected={systemStatus.gatewayConnected}
+          onReconnect={onReconnect}
+        />
 
-        {/* Right: Time & Status */}
-        <div className="flex items-center gap-6">
-          <div className="flex flex-col items-end">
-            <motion.span
-              className="text-lg font-mono font-medium tabular-nums"
-              key={formatTime(currentTime)}
-              initial={{ opacity: 0, y: -5 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.2 }}
-            >
-              {formatTime(currentTime)}
-            </motion.span>
-            <span className="text-xs text-muted-foreground">
-              {formatDate(currentTime)}
-            </span>
+        {/* Right: Metric Pills + Controls */}
+        <div className="flex items-center gap-3 shrink-0">
+          {/* Metric Pills */}
+          <div className="flex items-center gap-2">
+            <MetricPill
+              icon={<Zap className="h-3.5 w-3.5" />}
+              value={systemStatus.activeAgents}
+              label="Agents"
+              color="text-status-working"
+              onClick={() => navigateToTab("missions")}
+            />
+            <MetricPill
+              icon={<LayoutGrid className="h-3.5 w-3.5" />}
+              value={systemStatus.tasksInQueue}
+              label="Missions"
+              color="text-accent"
+              onClick={() => navigateToTab("missions")}
+            />
+            {showAllMetrics && (
+              <>
+                <MetricPill
+                  icon={<Layers className="h-3.5 w-3.5" />}
+                  value={systemStatus.totalSessions}
+                  label="Sessions"
+                  color="text-role-lead"
+                  onClick={() => navigateToTab("sessions")}
+                />
+                <MetricPill
+                  icon={<ShieldCheck className="h-3.5 w-3.5" />}
+                  value={0}
+                  label="Approvals"
+                  color="text-destructive"
+                  onClick={() => navigateToTab("approvals")}
+                />
+              </>
+            )}
           </div>
 
-          <div className="h-8 w-px bg-border" />
+          {showClock && (
+            <>
+              <div className="h-6 w-px bg-border/50" />
+              <span className="text-sm font-mono tabular-nums text-muted-foreground">
+                {formatTime(currentTime)}
+              </span>
+            </>
+          )}
 
-          <ThemeToggle />
+          <div className="h-6 w-px bg-border/50" />
 
-          <GatewaySettingsDialog />
-
-          <div className="h-8 w-px bg-border" />
-
-          <ConnectionStatusIndicator
-            connectionInfo={connectionInfo}
-            gatewayConnected={systemStatus.gatewayConnected}
-            onReconnect={onReconnect}
-          />
+          <div className="flex items-center gap-1">
+            <ThemeToggle />
+            <GatewaySettingsDialog />
+          </div>
         </div>
       </div>
     </motion.header>
   );
 }
 
-interface ConnectionStatusIndicatorProps {
+interface ConnectionBadgeProps {
+  status: ConnectionStatus;
+  label: string;
+  colorClass: string;
   connectionInfo?: ConnectionInfo;
   gatewayConnected: boolean;
   onReconnect?: () => void;
 }
 
-function ConnectionStatusIndicator({
+function ConnectionBadge({
+  status,
+  label,
+  colorClass,
   connectionInfo,
   gatewayConnected,
   onReconnect,
-}: ConnectionStatusIndicatorProps) {
+}: ConnectionBadgeProps) {
   const { settings } = useGatewaySettings();
-  const status =
-    connectionInfo?.status ?? (gatewayConnected ? "connected" : "disconnected");
   const isDemoMode = connectionInfo?.isDemoMode ?? !gatewayConnected;
   const isPaired = connectionInfo?.devicePaired ?? false;
 
-  const getStatusConfig = () => {
-    switch (status) {
-      case "connecting":
-        return {
-          icon: <Loader2 className="h-4 w-4 animate-spin" />,
-          label: "Connecting...",
-          colorClass: "text-status-idle",
-          statusType: "IDLE" as const,
-        };
-      case "connected":
-        return {
-          icon: <Wifi className="h-4 w-4" />,
-          label: "Online",
-          colorClass: "text-status-working",
-          statusType: "WORKING" as const,
-        };
-      case "reconnecting":
-        return {
-          icon: <RefreshCw className="h-4 w-4 animate-spin" />,
-          label: `Reconnecting (${connectionInfo?.reconnectAttempts ?? 0}/5)`,
-          colorClass: "text-orange-500",
-          statusType: "IDLE" as const,
-        };
-      case "disconnected":
-      default:
-        return {
-          icon: <WifiOff className="h-4 w-4" />,
-          label: isDemoMode ? "Demo Mode" : "Offline",
-          colorClass: "text-status-offline",
-          statusType: "OFFLINE" as const,
-        };
-    }
-  };
-
-  const config = getStatusConfig();
+  const statusIcon =
+    status === "connected" ? (
+      <Wifi className="h-3.5 w-3.5" />
+    ) : status === "connecting" ? (
+      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+    ) : status === "reconnecting" ? (
+      <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+    ) : (
+      <WifiOff className="h-3.5 w-3.5" />
+    );
 
   return (
     <TooltipProvider>
@@ -184,11 +222,11 @@ function ConnectionStatusIndicator({
         <TooltipTrigger asChild>
           <motion.button
             className={cn(
-              "flex items-center gap-2 px-3 py-1.5 rounded-full",
-              "bg-secondary/50 hover:bg-secondary transition-colors",
+              "flex items-center gap-2.5 px-4 py-2 rounded-full",
+              "bg-secondary/40 hover:bg-secondary/70 transition-colors",
               "cursor-pointer",
             )}
-            whileHover={{ scale: 1.05 }}
+            whileHover={{ scale: 1.02 }}
             onClick={() => {
               if (status === "disconnected" && onReconnect) {
                 onReconnect();
@@ -196,35 +234,35 @@ function ConnectionStatusIndicator({
             }}
             data-testid="connection-status"
           >
-            <StatusIndicator status={config.statusType} size="sm" />
-            <span className={config.colorClass}>{config.icon}</span>
-            <span className={cn("text-sm font-medium", config.colorClass)}>
-              {config.label}
+            <ConnectionPulse status={status} />
+            <span className={cn("text-sm font-medium", colorClass)}>
+              {label}
             </span>
+            <span className={colorClass}>{statusIcon}</span>
           </motion.button>
         </TooltipTrigger>
         <TooltipContent side="bottom" className="w-64 p-3">
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <span className="font-semibold">OpenClaw Gateway</span>
-              <span
-                className={cn("text-xs font-medium px-2 py-0.5 rounded-full", {
-                  "bg-status-working/20 text-status-working":
-                    status === "connected",
-                  "bg-status-idle/20 text-status-idle":
-                    status === "connecting" || status === "reconnecting",
-                  "bg-status-offline/20 text-status-offline":
-                    status === "disconnected",
-                })}
+              <span className="font-semibold text-sm">OpenClaw Gateway</span>
+              <Badge
+                variant={
+                  status === "connected"
+                    ? "default"
+                    : status === "disconnected"
+                      ? "destructive"
+                      : "secondary"
+                }
+                className="text-xs"
               >
                 {status.charAt(0).toUpperCase() + status.slice(1)}
-              </span>
+              </Badge>
             </div>
 
             <div className="space-y-1 text-xs text-muted-foreground">
               <div className="flex justify-between">
                 <span>URL:</span>
-                <span className="font-mono">{settings.url}</span>
+                <span className="font-mono truncate ml-2">{settings.url}</span>
               </div>
               <div className="flex justify-between">
                 <span>Pairing:</span>
@@ -252,7 +290,9 @@ function ConnectionStatusIndicator({
               {connectionInfo?.lastError && (
                 <div className="flex justify-between text-destructive">
                   <span>Error:</span>
-                  <span>{connectionInfo.lastError}</span>
+                  <span className="truncate ml-2">
+                    {connectionInfo.lastError}
+                  </span>
                 </div>
               )}
             </div>
@@ -281,25 +321,30 @@ interface MetricPillProps {
   value: number;
   label: string;
   color: string;
+  onClick?: () => void;
 }
 
-function MetricPill({ icon, value, label, color }: MetricPillProps) {
+function MetricPill({ icon, value, label, color, onClick }: MetricPillProps) {
   return (
-    <motion.div
-      className="flex items-center gap-3 rounded-full bg-secondary/50 px-4 py-2"
-      whileHover={{ scale: 1.02, backgroundColor: "hsl(var(--secondary))" }}
+    <motion.button
+      className={cn(
+        "flex items-center gap-2 rounded-full px-3 py-1.5",
+        "bg-secondary/40 hover:bg-secondary/70 transition-colors",
+        "cursor-pointer",
+      )}
+      whileHover={{ scale: 1.03 }}
+      whileTap={{ scale: 0.98 }}
       transition={{ type: "spring", stiffness: 400 }}
+      onClick={onClick}
     >
       <span className={color}>{icon}</span>
-      <div className="flex items-baseline gap-2">
-        <AnimatedCounter
-          value={value}
-          className="text-xl font-bold tabular-nums"
-        />
-        <span className="text-xs font-medium text-muted-foreground tracking-wide">
-          {label}
-        </span>
-      </div>
-    </motion.div>
+      <AnimatedCounter
+        value={value}
+        className="text-sm font-semibold tabular-nums"
+      />
+      <span className="text-xs text-muted-foreground hidden xl:inline">
+        {label}
+      </span>
+    </motion.button>
   );
 }
