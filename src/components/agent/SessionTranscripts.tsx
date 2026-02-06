@@ -176,7 +176,11 @@ interface SessionCardProps {
 }
 
 function SessionCard({ session, isExpanded, onToggle }: SessionCardProps) {
-  const OriginIcon = originIcons[session.origin];
+  const origin = session.origin ?? "cli";
+  const OriginIcon = originIcons[origin as keyof typeof originIcons] ?? Globe;
+  const originColor =
+    originColors[origin as keyof typeof originColors] ??
+    "bg-muted text-muted-foreground border-border";
   const firstMessage = session.transcript[0];
   const previewText = firstMessage?.content?.slice(0, 100) || "No messages";
 
@@ -195,12 +199,7 @@ function SessionCard({ session, isExpanded, onToggle }: SessionCardProps) {
         <CardHeader className="p-4 cursor-pointer" onClick={onToggle}>
           <div className="flex items-start gap-3">
             {/* Origin Badge */}
-            <div
-              className={cn(
-                "p-2 rounded-lg border",
-                originColors[session.origin],
-              )}
-            >
+            <div className={cn("p-2 rounded-lg border", originColor)}>
               <OriginIcon className="h-4 w-4" />
             </div>
 
@@ -214,7 +213,7 @@ function SessionCard({ session, isExpanded, onToggle }: SessionCardProps) {
                   {session.status}
                 </Badge>
                 <Badge variant="outline" className="text-xs uppercase">
-                  {session.origin}
+                  {origin}
                 </Badge>
               </div>
 

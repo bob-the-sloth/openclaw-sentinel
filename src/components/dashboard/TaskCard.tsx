@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/tooltip";
 import type { Task, Agent } from "@/types/openclaw";
 import { cn } from "@/lib/utils";
+import { TaskDiscussion } from "./TaskDiscussion";
 
 const priorityColors = {
   low: "bg-muted text-muted-foreground",
@@ -208,6 +209,12 @@ export function TaskCard({
                 </TooltipContent>
               </Tooltip>
             )}
+          </div>
+        )}
+
+        {task.comments && task.comments.length > 0 && (
+          <div className="mb-3">
+            <TaskDiscussion comments={task.comments} agents={agents} />
           </div>
         )}
 

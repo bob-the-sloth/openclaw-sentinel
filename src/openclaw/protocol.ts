@@ -111,19 +111,48 @@ export const helloOkSchema = z
 
 export type HelloOk = z.infer<typeof helloOkSchema>;
 
-export type GatewayMethod =
+export type KnownGatewayMethod =
   | "connect"
   | "health"
   | "system-presence"
   | "status"
+  | "models.list"
   | "agents.list"
+  | "agents.invoke"
   | "sessions.list"
   | "sessions.patch"
+  | "sessions.get"
+  | "sessions.delete"
+  | "channels.status"
+  | "channels.open"
+  | "channels.close"
+  | "channels.send"
+  | "channels.read"
+  | "channels.history"
+  | "channels.config.get"
+  | "channels.config.patch"
+  | "web.login.start"
+  | "web.login.status"
+  | "web.login.abort"
   | "skills.status"
   | "skills.list"
   | "skills.update"
   | "skills.install"
   | "skills.toggle"
+  | "cron.list"
+  | "cron.create"
+  | "cron.update"
+  | "cron.delete"
+  | "cron.toggle"
+  | "cron.run"
+  | "config.get"
+  | "config.set"
+  | "config.patch"
+  | "config.schema"
+  | "config.apply"
+  | "logs.tail"
+  | "logs.stop"
+  | "update.run"
   | "node.list"
   | "node.describe"
   | "node.invoke"
@@ -138,7 +167,14 @@ export type GatewayMethod =
   | "agent"
   | "exec.approvals.get"
   | "exec.approvals.list"
-  | "exec.approval.resolve";
+  | "exec.approval.resolve"
+  | "exec.approvals.policy.get"
+  | "exec.approvals.policy.set"
+  | "exec.approvals.allowlist.get"
+  | "exec.approvals.allowlist.set"
+  | "rpc.call";
+
+export type GatewayMethod = KnownGatewayMethod | (string & {});
 
 export type GatewayEventName =
   | "connect.challenge"
@@ -148,6 +184,18 @@ export type GatewayEventName =
   | "presence"
   | "chat"
   | "agent"
+  | "channels"
+  | "cron"
+  | "logs.line"
+  | "logs.end"
+  | "update.progress"
+  | "update.done"
+  | "session.patch"
+  | "node.status"
+  | "config.applied"
+  | "session.start"
+  | "session.end"
+  | "skill.updated"
   | "exec.approval.requested"
   | "shutdown";
 
@@ -159,7 +207,7 @@ export interface ConnectParams {
     password?: string;
   };
   caps?: string[];
-  commands?: string[];
+  commands?: string[]; // optional client-advertised command aliases
   permissions?: Record<string, unknown>;
   device?: {
     id: string;
@@ -179,7 +227,6 @@ export interface ConnectParams {
   };
   minProtocol?: number;
   maxProtocol?: number;
-  caps?: string[];
   locale?: string;
   userAgent?: string;
 }

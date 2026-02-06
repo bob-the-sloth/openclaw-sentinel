@@ -10,11 +10,17 @@ import {
 } from "@/components/ui/collapsible";
 import { cn } from "@/lib/utils";
 import type { ExecApproval } from "@/types/openclaw";
+import { Input } from "@/components/ui/input";
+import { useState } from "react";
 
 interface ApprovalsPanelProps {
   approvals: ExecApproval[];
+  approvalPolicyMode?: "ask" | "allowlist" | "auto";
+  allowlistPatterns?: string[];
   approvalsListSupported?: boolean | null;
   onResolve: (approvalId: string, decision: "approve" | "deny") => void;
+  onSetPolicy?: (mode: "ask" | "allowlist" | "auto") => void;
+  onSetAllowlist?: (patterns: string[]) => void;
 }
 
 function getUrgencyLevel(requestedAt?: Date): "low" | "medium" | "high" {
@@ -39,9 +45,17 @@ const urgencyLabels = {
 
 export function ApprovalsPanel({
   approvals,
+  approvalPolicyMode = "ask",
+  allowlistPatterns = [],
   approvalsListSupported,
   onResolve,
+  onSetPolicy,
+  onSetAllowlist,
 }: ApprovalsPanelProps) {
+  const [allowlistDraft, setAllowlistDraft] = useState(
+    allowlistPatterns.join(", "),
+  );
+
   return (
     <motion.div
       className="flex flex-col h-full"
@@ -58,6 +72,65 @@ export function ApprovalsPanel({
         )}
       </div>
       <div className="flex-1 overflow-y-auto p-4 space-y-3">
+        {(onSetPolicy || onSetAllowlist) && (
+          <div className="rounded-md border border-border bg-muted/40 p-3 space-y-2">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-medium">Policy</span>
+              {onSetPolicy && (
+                <>
+                  <Button
+                    size="sm"
+                    variant={approvalPolicyMode === "ask" ? "default" : "outline"}
+                    onClick={() => onSetPolicy("ask")}
+                  >
+                    Ask
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant={
+                      approvalPolicyMode === "allowlist" ? "default" : "outline"
+                    }
+                    onClick={() => onSetPolicy("allowlist")}
+                  >
+                    Allowlist
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant={approvalPolicyMode === "auto" ? "default" : "outline"}
+                    onClick={() => onSetPolicy("auto")}
+                  >
+                    Auto
+                  </Button>
+                </>
+              )}
+            </div>
+            {onSetAllowlist && (
+              <div className="flex items-center gap-2">
+                <Input
+                  value={allowlistDraft}
+                  onChange={(event) => setAllowlistDraft(event.target.value)}
+                  placeholder="tool:* , shell:ls"
+                  className="h-8 text-xs"
+                />
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    onSetAllowlist(
+                      allowlistDraft
+                        .split(",")
+                        .map((item) => item.trim())
+                        .filter(Boolean),
+                    )
+                  }
+                >
+                  Save
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
+
         {approvalsListSupported === false && (
           <div className="rounded-md border border-border bg-muted/40 p-3 text-xs text-muted-foreground">
             Pending approvals list unsupported by this gateway version; showing

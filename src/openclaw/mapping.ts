@@ -1,7 +1,10 @@
 import type {
   Agent,
+  AgentRole,
   ActivityEvent,
+  ToolCall,
   Session,
+  SessionOrigin,
   Skill,
   SkillCategory,
   SkillRequirement,
@@ -14,18 +17,41 @@ import type {
 } from "@/types/openclaw";
 import type { GatewayEvent } from "./protocol";
 
-const defaultSoul = {
-  persona: "OpenClaw agent",
-  boundaries: [],
-  tone: "Neutral",
-  context: "",
-};
+type JsonRecord = Record<string, unknown>;
 
-const defaultMemory = {
-  dailyLogs: [],
-  summary: "",
-  lastUpdated: new Date(),
-};
+export function mapRoleString(role: unknown): AgentRole {
+  if (typeof role !== "string") return "SPC";
+  switch (role.toLowerCase()) {
+    case "lead":
+    case "leader":
+    case "coordinator":
+      return "LEAD";
+    case "specialist":
+    case "spc":
+      return "SPC";
+    case "integrator":
+    case "int":
+      return "INT";
+    case "ops":
+    case "operations":
+    case "operator":
+      return "OPS";
+    case "cmd":
+    case "commander":
+      return "CMD";
+    case "rsc":
+    case "researcher":
+    case "research":
+      return "RSC";
+    default:
+      return "SPC";
+  }
+}
+
+export function extractAgentIdFromKey(key: string): string | null {
+  const match = key.match(/^agent:([^:]+):/);
+  return match?.[1] ?? null;
+}
 
 function ensureDate(value: unknown): Date {
   if (value instanceof Date) return value;
@@ -36,7 +62,21 @@ function ensureDate(value: unknown): Date {
   return new Date();
 }
 
-function deriveAgentStatus(payload: any, existing?: Agent): Agent["status"] {
+const KNOWN_ORIGINS: ReadonlySet<string> = new Set<SessionOrigin>([
+  "cli",
+  "api",
+  "web",
+  "mcp",
+]);
+
+function validateOrigin(value: unknown): SessionOrigin | undefined {
+  if (typeof value === "string" && KNOWN_ORIGINS.has(value)) {
+    return value as SessionOrigin;
+  }
+  return undefined;
+}
+
+function deriveAgentStatus(payload: JsonRecord, existing?: Agent): Agent["status"] {
   const candidate = payload?.status ?? existing?.status;
   if (
     candidate === "WORKING" ||
@@ -70,7 +110,8 @@ function deriveAgentStatus(payload: any, existing?: Agent): Agent["status"] {
   return existing?.status ?? "IDLE";
 }
 
-export function mapAgent(payload: any, existing?: Agent): Agent {
+export function mapAgent(payload: JsonRecord, existing?: Agent): Agent {
+  const identity = payload?.identity as JsonRecord | undefined;
   const id =
     payload?.id ??
     payload?.agentId ??
@@ -81,29 +122,24 @@ export function mapAgent(payload: any, existing?: Agent): Agent {
     payload?.displayName ??
     payload?.name ??
     payload?.host ??
-    payload?.identity?.name;
-  const identity = existing?.identity ?? {
+    identity?.name;
+  const nextIdentity = existing?.identity ?? {
     name: displayName ?? id,
-    emoji: payload?.emoji ?? payload?.identity?.emoji ?? "🤖",
-    vibe: payload?.vibe ?? payload?.identity?.vibe ?? "OpenClaw agent",
+    emoji: payload?.emoji ?? identity?.emoji ?? "🤖",
+    vibe: payload?.vibe ?? identity?.vibe ?? "OpenClaw agent",
   };
 
   return {
     id,
-    identity,
-    role:
-      (payload?.role === "LEAD" ||
-      payload?.role === "SPC" ||
-      payload?.role === "INT"
-        ? payload.role
-        : payload?.mode === "operator"
-          ? "LEAD"
-          : undefined) ??
-      existing?.role ??
-      "SPC",
+    identity: nextIdentity,
+    role: payload?.role
+      ? mapRoleString(payload.role)
+      : payload?.mode === "operator"
+        ? "LEAD"
+        : (existing?.role ?? "SPC"),
     status: deriveAgentStatus(payload, existing),
-    soul: payload?.soul ?? existing?.soul ?? defaultSoul,
-    memory: payload?.memory ?? existing?.memory ?? defaultMemory,
+    soul: payload?.soul ?? existing?.soul,
+    memory: payload?.memory ?? existing?.memory,
     workspace: payload?.workspace ?? existing?.workspace ?? `/agents/${id}`,
     activeSessions: payload?.activeSessions ?? existing?.activeSessions ?? 0,
     totalTokens: payload?.totalTokens ?? existing?.totalTokens ?? 0,
@@ -119,6 +155,7 @@ export function mapAgentFromConfig(
   row: {
     id: string;
     name?: string;
+    role?: string;
     identity?: {
       name?: string;
       emoji?: string;
@@ -137,10 +174,10 @@ export function mapAgentFromConfig(
   return {
     id: row.id,
     identity,
-    role: existing?.role ?? "SPC",
+    role: row.role ? mapRoleString(row.role) : (existing?.role ?? "SPC"),
     status: existing?.status ?? "IDLE",
-    soul: existing?.soul ?? defaultSoul,
-    memory: existing?.memory ?? defaultMemory,
+    soul: existing?.soul,
+    memory: existing?.memory,
     workspace: existing?.workspace ?? `/agents/${row.id}`,
     activeSessions: existing?.activeSessions ?? 0,
     totalTokens: existing?.totalTokens ?? 0,
@@ -150,7 +187,7 @@ export function mapAgentFromConfig(
   };
 }
 
-export function mapSession(payload: any, existing?: Session): Session {
+export function mapSession(payload: JsonRecord, existing?: Session): Session {
   const id =
     payload?.id ??
     payload?.sessionId ??
@@ -163,12 +200,14 @@ export function mapSession(payload: any, existing?: Session): Session {
     agentId:
       payload?.agentId ??
       payload?.agent ??
+      extractAgentIdFromKey(payload?.key ?? "") ??
       existing?.agentId ??
       "agent-unknown",
-    origin: payload?.origin ?? existing?.origin ?? "web",
+    origin: validateOrigin(payload?.origin) ?? existing?.origin,
     status: payload?.status ?? existing?.status ?? "idle",
     transcript: payload?.transcript ?? existing?.transcript ?? [],
-    tokensUsed: payload?.tokensUsed ?? existing?.tokensUsed ?? 0,
+    tokensUsed:
+      payload?.tokensUsed ?? payload?.totalTokens ?? existing?.tokensUsed ?? 0,
     createdAt: ensureDate(payload?.createdAt ?? existing?.createdAt),
     updatedAt: ensureDate(
       payload?.updatedAt ?? payload?.lastActive ?? existing?.updatedAt,
@@ -177,13 +216,15 @@ export function mapSession(payload: any, existing?: Session): Session {
   };
 }
 
-export function mapSkill(payload: any, existing?: Skill): Skill {
-  const disabled = payload?.disabled ?? (typeof payload?.enabled === "boolean"
-    ? !payload.enabled
-    : existing?.disabled);
-  const enabled = payload?.enabled ?? (typeof disabled === "boolean"
-    ? !disabled
-    : existing?.enabled ?? false);
+export function mapSkill(payload: JsonRecord, existing?: Skill): Skill {
+  const disabled =
+    payload?.disabled ??
+    (typeof payload?.enabled === "boolean"
+      ? !payload.enabled
+      : existing?.disabled);
+  const enabled =
+    payload?.enabled ??
+    (typeof disabled === "boolean" ? !disabled : (existing?.enabled ?? false));
 
   const requirements = mapSkillRequirements(
     payload?.requirements,
@@ -199,7 +240,8 @@ export function mapSkill(payload: any, existing?: Skill): Skill {
       payload?.name ??
       `skill-${Math.random()}`,
     skillKey: payload?.skillKey ?? existing?.skillKey,
-    name: payload?.name ?? payload?.skillKey ?? existing?.name ?? "Unknown Skill",
+    name:
+      payload?.name ?? payload?.skillKey ?? existing?.name ?? "Unknown Skill",
     description: payload?.description ?? existing?.description ?? "",
     enabled,
     disabled,
@@ -253,7 +295,9 @@ function mapSkillRequirements(
       key: "bins" | "anyBins" | "env" | "config" | "os",
       type: SkillRequirement["type"],
     ) => {
-      const values = Array.isArray(reqObj[key]) ? (reqObj[key] as string[]) : [];
+      const values = Array.isArray(reqObj[key])
+        ? (reqObj[key] as string[])
+        : [];
       const missingValues = Array.isArray(missingObj[key])
         ? (missingObj[key] as string[])
         : [];
@@ -308,7 +352,7 @@ export function mapRunStatus(status?: string): TaskStatus {
   }
 }
 
-export function mapMission(payload: any, existing?: Task): Task {
+export function mapMission(payload: JsonRecord, existing?: Task): Task {
   const id =
     payload?.runId ??
     payload?.id ??
@@ -360,53 +404,202 @@ export function mapActivityFromEvent(
   event: GatewayEvent,
 ): ActivityEvent | null {
   const timestamp = new Date();
+  const payload = (event.payload ?? {}) as JsonRecord;
+  const session = payload?.session as JsonRecord | undefined;
+  const id = `activity-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const agentName =
+    payload?.name ?? payload?.displayName ?? payload?.agentId ?? null;
+
   switch (event.event) {
-    case "chat":
+    case "chat": {
+      const sender = payload?.role ?? payload?.author ?? "unknown";
+      const sessionKey = payload?.sessionKey ?? session?.key;
       return {
-        id: `activity-${Date.now()}`,
+        id,
         type: "comment_added",
         title: "Chat message",
-        description: "New chat message received",
+        description: sessionKey
+          ? `Message from ${sender} in ${sessionKey}`
+          : `Message from ${sender}`,
         timestamp,
+        agentId: payload?.agentId,
       };
-    case "agent":
+    }
+    case "agent": {
+      const status = payload?.status ?? "updated";
       return {
-        id: `activity-${Date.now()}`,
+        id,
         type: "task_updated",
         title: "Agent update",
-        description: "Agent run status updated",
+        description: agentName
+          ? `Agent ${agentName} is now ${status}`
+          : `Agent run status: ${status}`,
         timestamp,
+        agentId: payload?.agentId ?? payload?.id,
       };
-    case "exec.approval.requested":
+    }
+    case "exec.approval.requested": {
+      const tool = payload?.tool ?? payload?.command;
+      const agent = payload?.agentId ?? agentName;
       return {
-        id: `activity-${Date.now()}`,
+        id,
         type: "decision_made",
         title: "Approval requested",
-        description: "Execution approval requested",
+        description:
+          tool && agent
+            ? `Approval needed: ${tool} by ${agent}`
+            : (payload?.request ?? "Execution approval requested"),
+        timestamp,
+        agentId: payload?.agentId,
+      };
+    }
+    case "presence": {
+      const agents = Array.isArray(payload?.agents) ? payload.agents : [];
+      const names = agents
+        .slice(0, 3)
+        .map((a: JsonRecord) => a?.name ?? a?.displayName ?? a?.id)
+        .filter(Boolean);
+      return {
+        id,
+        type: "agent_status_changed",
+        title: "Presence update",
+        description:
+          names.length > 0
+            ? `Presence updated for ${names.join(", ")}`
+            : "Agent presence changed",
         timestamp,
       };
+    }
+    case "health":
+      return {
+        id,
+        type: "task_updated",
+        title: "Health check",
+        description: "Gateway health updated",
+        timestamp,
+      };
+    case "session.start": {
+      const key = payload?.key ?? payload?.sessionKey;
+      return {
+        id,
+        type: "session_started",
+        title: "Session started",
+        description: agentName
+          ? `Session started for ${agentName}`
+          : (key ?? "New session"),
+        timestamp,
+        agentId: payload?.agentId,
+      };
+    }
+    case "session.end": {
+      const key = payload?.key ?? payload?.sessionKey;
+      return {
+        id,
+        type: "session_ended",
+        title: "Session ended",
+        description: agentName
+          ? `Session ended for ${agentName}`
+          : (key ?? "Session closed"),
+        timestamp,
+        agentId: payload?.agentId,
+      };
+    }
+    case "skill.updated": {
+      const skillName = payload?.name ?? payload?.skillKey;
+      const enabled = payload?.enabled ?? !payload?.disabled;
+      return {
+        id,
+        type: "skill_enabled",
+        title: "Skill updated",
+        description: skillName
+          ? `Skill ${skillName} ${enabled ? "enabled" : "disabled"}`
+          : "Skill configuration changed",
+        timestamp,
+      };
+    }
     default:
       return null;
   }
 }
 
-export function mapChatMessage(payload: any): TranscriptMessage {
+/**
+ * Normalize Anthropic API content blocks to a plain string.
+ * Handles: string, array of {type:"text", text:""} blocks, or fallback.
+ */
+function normalizeContent(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) {
+    return content
+      .filter(
+        (block: JsonRecord) =>
+          block?.type === "text" && typeof block?.text === "string",
+      )
+      .map((block: JsonRecord) => block.text)
+      .join("\n");
+  }
+  return "";
+}
+
+/**
+ * Extract tool_use blocks from Anthropic API content arrays into ToolCall[].
+ * Falls back to explicit toolCalls if content isn't an array.
+ */
+function extractToolCallsFromContent(
+  content: unknown,
+  explicit?: JsonRecord[],
+): ToolCall[] | undefined {
+  if (explicit && Array.isArray(explicit)) {
+    return explicit.map((tc: JsonRecord) => ({
+      id: tc.id ?? `tool-${Date.now()}`,
+      name: tc.name ?? "unknown",
+      arguments:
+        (tc.arguments as Record<string, unknown>) ??
+        (tc.input as Record<string, unknown>) ??
+        {},
+      result: typeof tc.result === "string" ? tc.result : undefined,
+      status:
+        tc.status === "pending" ||
+        tc.status === "running" ||
+        tc.status === "completed" ||
+        tc.status === "failed"
+          ? tc.status
+          : "completed",
+    }));
+  }
+  if (!Array.isArray(content)) return undefined;
+  const toolBlocks = content.filter(
+    (block: JsonRecord) => block?.type === "tool_use",
+  );
+  if (toolBlocks.length === 0) return undefined;
+  return toolBlocks.map((block: JsonRecord) => ({
+    id: block.id ?? `tool-${Date.now()}`,
+    name: block.name ?? "unknown",
+    arguments:
+      (block.arguments as Record<string, unknown>) ??
+      (block.input as Record<string, unknown>) ??
+      {},
+    status: "completed" as const,
+  }));
+}
+
+export function mapChatMessage(payload: JsonRecord): TranscriptMessage {
   const rawRole = payload?.role ?? payload?.author ?? "assistant";
   const role = ["user", "assistant", "system", "tool"].includes(rawRole)
     ? rawRole
     : "assistant";
+  const rawContent = payload?.content ?? payload?.text ?? "";
   return {
     id: payload?.id ?? `msg-${Date.now()}`,
     role,
-    content: payload?.content ?? payload?.text ?? "",
+    content: normalizeContent(rawContent),
     timestamp: ensureDate(payload?.timestamp ?? payload?.createdAt),
     tokens: payload?.tokens,
-    toolCalls: payload?.toolCalls,
+    toolCalls: extractToolCallsFromContent(rawContent, payload?.toolCalls),
   };
 }
 
 export function mapSystemStatus(
-  payload: any,
+  payload: JsonRecord,
   fallback?: SystemStatus,
 ): SystemStatus {
   const uptimeMs =
@@ -431,7 +624,7 @@ export function mapSystemStatus(
   };
 }
 
-export function mapNode(payload: any): NodeInfo {
+export function mapNode(payload: JsonRecord): NodeInfo {
   return {
     id: payload?.id ?? payload?.nodeId ?? `node-${Math.random()}`,
     name: payload?.name ?? payload?.displayName,
@@ -442,7 +635,7 @@ export function mapNode(payload: any): NodeInfo {
   };
 }
 
-export function mapApproval(payload: any): ExecApproval {
+export function mapApproval(payload: JsonRecord): ExecApproval {
   return {
     id: payload?.id ?? payload?.approvalId ?? `approval-${Math.random()}`,
     status: payload?.status ?? payload?.state,

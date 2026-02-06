@@ -11,6 +11,17 @@ import type {
   ExecApproval,
 } from "@/types/openclaw";
 import type { ConnectionInfo } from "@/config/gateway";
+import type { MethodSupport } from "@/openclaw/capabilities";
+import type {
+  ApprovalAllowlistEntry,
+  ApprovalPolicy,
+  ChannelInfo,
+  CronJob,
+  CronRun,
+  UpdateReport,
+} from "@/types/control-ui";
+import type { GatewayConfigState } from "@/types/config";
+import type { LogEntry, LogFilter } from "@/types/logs";
 import {
   mockAgents,
   mockTasks,
@@ -21,6 +32,7 @@ import {
 } from "@/data/mockData";
 
 export interface OpenClawState {
+  // Legacy/base slices used by existing UI
   agents: Agent[];
   missions: Task[];
   skills: Skill[];
@@ -32,6 +44,55 @@ export interface OpenClawState {
   nodes: NodeInfo[];
   approvals: ExecApproval[];
   selectedSessionKey?: string;
+
+  // Parity metadata
+  lastSyncAt: string | null;
+  activeScopes: string[];
+  methodSupport: Record<string, MethodSupport>;
+  domainStatus: Record<
+    string,
+    { loading: boolean; error: string | null; lastUpdatedAt: string | null }
+  >;
+
+  // Parity slices
+  overview: {
+    statusPayload?: Record<string, unknown>;
+    healthPayload?: Record<string, unknown>;
+    models: Array<Record<string, unknown>>;
+    presence: Array<Record<string, unknown>>;
+  };
+  channels: {
+    list: ChannelInfo[];
+    selectedChannelId?: string;
+    loginState?: Record<string, unknown>;
+  };
+  cron: {
+    jobs: CronJob[];
+    runs: CronRun[];
+  };
+  config: GatewayConfigState;
+  logs: {
+    entries: LogEntry[];
+    streaming: boolean;
+    filter: LogFilter;
+  };
+  debug: {
+    eventBuffer: Array<Record<string, unknown>>;
+    rpcHistory: Array<Record<string, unknown>>;
+  };
+  update: {
+    latest?: UpdateReport;
+    history: UpdateReport[];
+  };
+  approvalPolicy: ApprovalPolicy;
+  approvalAllowlist: ApprovalAllowlistEntry[];
+  auditTrail: Array<{
+    id: string;
+    action: string;
+    timestamp: string;
+    status: "started" | "success" | "failure";
+    details?: string;
+  }>;
 }
 
 type Listener = () => void;
@@ -72,6 +133,49 @@ const initialState: OpenClawState = {
   nodes: [],
   approvals: [],
   selectedSessionKey: mockSessions[0]?.sessionKey,
+  lastSyncAt: null,
+  activeScopes: [],
+  methodSupport: {},
+  domainStatus: {},
+  overview: {
+    models: [],
+    presence: [],
+  },
+  channels: {
+    list: [],
+  },
+  cron: {
+    jobs: [],
+    runs: [],
+  },
+  config: {
+    value: {},
+    schema: undefined,
+    baseHash: undefined,
+    pendingPatch: undefined,
+    lastAppliedAt: undefined,
+  },
+  logs: {
+    entries: [],
+    streaming: false,
+    filter: {
+      levels: ["info", "warn", "error"],
+      query: "",
+    },
+  },
+  debug: {
+    eventBuffer: [],
+    rpcHistory: [],
+  },
+  update: {
+    history: [],
+  },
+  approvalPolicy: {
+    mode: "ask",
+    denyByDefault: false,
+  },
+  approvalAllowlist: [],
+  auditTrail: [],
 };
 
 class OpenClawStoreImpl {
@@ -99,15 +203,23 @@ class OpenClawStoreImpl {
 
 export const OpenClawStore = new OpenClawStoreImpl();
 
+if (import.meta.env.DEV) {
+  (
+    window as Window & { __openclaw_store__?: typeof OpenClawStore }
+  ).__openclaw_store__ = OpenClawStore;
+}
+
 function shallowEqual<T>(a: T, b: T): boolean {
   if (Object.is(a, b)) return true;
   if (typeof a !== "object" || typeof b !== "object" || !a || !b) return false;
-  const aKeys = Object.keys(a as object);
-  const bKeys = Object.keys(b as object);
+  const aRecord = a as Record<string, unknown>;
+  const bRecord = b as Record<string, unknown>;
+  const aKeys = Object.keys(aRecord);
+  const bKeys = Object.keys(bRecord);
   if (aKeys.length !== bKeys.length) return false;
   for (const key of aKeys) {
-    if (!(key in (b as object))) return false;
-    if (!Object.is((a as any)[key], (b as any)[key])) return false;
+    if (!(key in bRecord)) return false;
+    if (!Object.is(aRecord[key], bRecord[key])) return false;
   }
   return true;
 }
@@ -180,5 +292,6 @@ export function clearDemoDataForRealConnection() {
       tasksInQueue: 0,
       totalSessions: 0,
     },
+    lastSyncAt: new Date().toISOString(),
   }));
 }

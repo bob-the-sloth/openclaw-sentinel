@@ -1,10 +1,60 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, Page } from "@playwright/test";
 import { installMockGateway } from "./fixtures/mockGateway";
+
+async function injectMission(
+  page: Page,
+  mission: { id: string; title: string; priority?: string },
+) {
+  await page.evaluate((m) => {
+    const store = (
+      window as Window & {
+        __openclaw_store__?: {
+          setState: (
+            updater: (
+              prev: { missions: Array<{ id: string; order: number }> },
+            ) => {
+              missions: Array<{
+                id: string;
+                title: string;
+                description: string;
+                status: "INBOX";
+                priority: string;
+                tags: string[];
+                order: number;
+                createdAt: Date;
+                updatedAt: Date;
+              }>;
+            },
+          ) => void;
+        };
+      }
+    ).__openclaw_store__;
+    if (store) {
+      store.setState((prev) => ({
+        missions: [
+          ...prev.missions,
+          {
+            id: m.id,
+            title: m.title,
+            description: "",
+            status: "INBOX",
+            priority: m.priority ?? "medium",
+            tags: [],
+            order: prev.missions.length,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          },
+        ],
+      }));
+    }
+  }, mission);
+}
 
 test.describe("Mission Queue", () => {
   test("quick-add creates task when connected", async ({ page }) => {
     await installMockGateway(page);
     await page.goto("/");
+    await page.getByTestId("tab-missions").click();
 
     // Wait for connection
     await expect(page.getByTestId("connection-status")).toContainText("Online");
@@ -29,24 +79,16 @@ test.describe("Mission Queue", () => {
   });
 
   test("delete task shows undo toast", async ({ page }) => {
-    // Start with a task in the state
-    await installMockGateway(page, {
-      initialState: {
-        missions: [
-          {
-            id: "task-delete-test",
-            title: "Task to delete",
-            status: "queued",
-            priority: "medium",
-            tags: [],
-            order: 0,
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-          },
-        ],
-      },
-    });
+    await installMockGateway(page);
     await page.goto("/");
+    await page.getByTestId("tab-missions").click();
+
+    // Wait for connection, then inject mission directly into store
+    await expect(page.getByTestId("connection-status")).toContainText("Online");
+    await injectMission(page, {
+      id: "task-delete-test",
+      title: "Task to delete",
+    });
 
     // Wait for task to be visible first
     const taskCard = page.getByTestId("task-card-task-delete-test");
@@ -68,23 +110,17 @@ test.describe("Mission Queue", () => {
   });
 
   test("undo restores deleted task", async ({ page }) => {
-    await installMockGateway(page, {
-      initialState: {
-        missions: [
-          {
-            id: "task-undo-test",
-            title: "Task for undo test",
-            status: "queued",
-            priority: "high",
-            tags: [],
-            order: 0,
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-          },
-        ],
-      },
-    });
+    await installMockGateway(page);
     await page.goto("/");
+    await page.getByTestId("tab-missions").click();
+
+    // Wait for connection, then inject mission directly into store
+    await expect(page.getByTestId("connection-status")).toContainText("Online");
+    await injectMission(page, {
+      id: "task-undo-test",
+      title: "Task for undo test",
+      priority: "high",
+    });
 
     const taskCard = page.getByTestId("task-card-task-undo-test");
     await expect(taskCard).toBeVisible({ timeout: 10000 });
@@ -101,6 +137,7 @@ test.describe("Mission Queue", () => {
   test("columns show task count badges", async ({ page }) => {
     await installMockGateway(page);
     await page.goto("/");
+    await page.getByTestId("tab-missions").click();
 
     // Wait for connection
     await expect(page.getByTestId("connection-status")).toContainText("Online");

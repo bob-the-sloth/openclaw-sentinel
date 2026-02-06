@@ -5,6 +5,7 @@ import { formatDistanceToNow, isToday, isYesterday, format } from "date-fns";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { Input } from "@/components/ui/input";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import {
   Tooltip,
@@ -21,6 +22,12 @@ interface ChatPanelProps {
   chatBySession: Record<string, TranscriptMessage[]>;
   onSelectSession: (sessionKey: string) => void;
   onSend: (text: string, sessionKey?: string) => void;
+  onAbort?: (sessionKey: string) => void;
+  onInject?: (
+    sessionKey: string,
+    role: "system" | "tool",
+    content: string,
+  ) => void;
 }
 
 /** Group messages by date for date dividers */
@@ -51,8 +58,11 @@ export function ChatPanel({
   chatBySession,
   onSelectSession,
   onSend,
+  onAbort,
+  onInject,
 }: ChatPanelProps) {
   const [draft, setDraft] = useState("");
+  const [injectDraft, setInjectDraft] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const selectedSession =
@@ -147,6 +157,20 @@ export function ChatPanel({
             ))}
           </div>
         </ScrollArea>
+        {selectedSession && (
+          <div className="flex items-center gap-1">
+            {onAbort && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-7 text-xs"
+                onClick={() => onAbort(selectedSession.sessionKey)}
+              >
+                Abort
+              </Button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Message List */}
@@ -191,7 +215,30 @@ export function ChatPanel({
 
       {/* Input Area */}
       <TooltipProvider>
-        <div className="border-t border-border p-3 flex items-end gap-2">
+        <div className="border-t border-border p-3 flex flex-col gap-2">
+          {selectedSession && onInject && (
+            <div className="flex items-center gap-2">
+              <Input
+                value={injectDraft}
+                onChange={(event) => setInjectDraft(event.target.value)}
+                placeholder="Inject system message..."
+                className="h-8 text-xs"
+              />
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-8 text-xs"
+                onClick={() => {
+                  if (!injectDraft.trim()) return;
+                  onInject(selectedSession.sessionKey, "system", injectDraft);
+                  setInjectDraft("");
+                }}
+              >
+                Inject
+              </Button>
+            </div>
+          )}
+          <div className="flex items-end gap-2">
           <Textarea
             ref={textareaRef}
             placeholder="Send a message... (Shift+Enter for newline)"
@@ -201,6 +248,7 @@ export function ChatPanel({
             disabled={!selectedSession}
             className="min-h-[40px] max-h-[120px] resize-none text-sm"
             rows={1}
+            data-chat-input
           />
           <Tooltip>
             <TooltipTrigger asChild>
@@ -215,6 +263,7 @@ export function ChatPanel({
             </TooltipTrigger>
             <TooltipContent>Send message</TooltipContent>
           </Tooltip>
+          </div>
         </div>
       </TooltipProvider>
     </motion.div>

@@ -1,8 +1,8 @@
 // OpenClaw Type Definitions
 // Based on official OpenClaw documentation and gateway API
 
-export type AgentStatus = 'WORKING' | 'IDLE' | 'OFFLINE';
-export type AgentRole = 'LEAD' | 'SPC' | 'INT'; // Lead, Specialist, Integrator
+export type AgentStatus = "WORKING" | "IDLE" | "OFFLINE";
+export type AgentRole = "LEAD" | "SPC" | "INT" | "OPS" | "CMD" | "RSC"; // Lead, Specialist, Integrator, Ops, Commander, Researcher
 
 export interface AgentIdentity {
   name: string;
@@ -34,8 +34,8 @@ export interface Agent {
   identity: AgentIdentity;
   role: AgentRole;
   status: AgentStatus;
-  soul: AgentSoul;
-  memory: AgentMemory;
+  soul?: AgentSoul;
+  memory?: AgentMemory;
   workspace: string;
   activeSessions: number;
   totalTokens: number;
@@ -61,17 +61,17 @@ export interface Skill {
   configuredKeys?: string[];
 }
 
-export type SkillCategory = 
-  | 'llm' 
-  | 'search' 
-  | 'code' 
-  | 'browser' 
-  | 'communication' 
-  | 'storage' 
-  | 'utility';
+export type SkillCategory =
+  | "llm"
+  | "search"
+  | "code"
+  | "browser"
+  | "communication"
+  | "storage"
+  | "utility";
 
 export interface SkillRequirement {
-  type: 'binary' | 'api_key' | 'config';
+  type: "binary" | "api_key" | "config";
   name: string;
   installed: boolean;
   description?: string;
@@ -81,7 +81,7 @@ export interface Session {
   id: string;
   sessionKey: string;
   agentId: string;
-  origin: SessionOrigin;
+  origin?: SessionOrigin;
   status: SessionStatus;
   transcript: TranscriptMessage[];
   tokensUsed: number;
@@ -90,12 +90,12 @@ export interface Session {
   metadata?: Record<string, unknown>;
 }
 
-export type SessionOrigin = 'cli' | 'api' | 'web' | 'mcp';
-export type SessionStatus = 'active' | 'idle' | 'closed';
+export type SessionOrigin = "cli" | "api" | "web" | "mcp";
+export type SessionStatus = "active" | "idle" | "closed";
 
 export interface TranscriptMessage {
   id: string;
-  role: 'user' | 'assistant' | 'system' | 'tool';
+  role: "user" | "assistant" | "system" | "tool";
   content: string;
   timestamp: Date;
   tokens?: number;
@@ -107,7 +107,7 @@ export interface ToolCall {
   name: string;
   arguments: Record<string, unknown>;
   result?: string;
-  status: 'pending' | 'running' | 'completed' | 'failed';
+  status: "pending" | "running" | "completed" | "failed";
 }
 
 // Task comment for agent collaboration threads
@@ -119,7 +119,7 @@ export interface TaskComment {
   mentions?: string[]; // Other agent IDs mentioned
 }
 
-export type TaskAssignmentType = 'assigned' | 'claimed' | 'created';
+export type TaskAssignmentType = "assigned" | "claimed" | "created";
 
 export interface Task {
   id: string;
@@ -140,8 +140,13 @@ export interface Task {
   order: number;
 }
 
-export type TaskStatus = 'INBOX' | 'ASSIGNED' | 'IN_PROGRESS' | 'REVIEW' | 'DONE';
-export type TaskPriority = 'low' | 'medium' | 'high' | 'urgent';
+export type TaskStatus =
+  | "INBOX"
+  | "ASSIGNED"
+  | "IN_PROGRESS"
+  | "REVIEW"
+  | "DONE";
+export type TaskPriority = "low" | "medium" | "high" | "urgent";
 
 export interface ActivityEvent {
   id: string;
@@ -154,25 +159,25 @@ export interface ActivityEvent {
   metadata?: Record<string, unknown>;
 }
 
-export type ActivityType = 
-  | 'task_created' 
-  | 'task_updated' 
-  | 'task_completed'
-  | 'agent_status_changed'
-  | 'session_started'
-  | 'session_ended'
-  | 'skill_enabled'
-  | 'skill_disabled'
-  | 'comment_added'
-  | 'decision_made'
-  | 'memory_updated'
+export type ActivityType =
+  | "task_created"
+  | "task_updated"
+  | "task_completed"
+  | "agent_status_changed"
+  | "session_started"
+  | "session_ended"
+  | "skill_enabled"
+  | "skill_disabled"
+  | "comment_added"
+  | "decision_made"
+  | "memory_updated"
   // New agent collaboration types
-  | 'agent_mentioned'
-  | 'agent_review'
-  | 'agent_approved'
-  | 'agent_challenged'
-  | 'agent_delegated'
-  | 'agent_claimed';
+  | "agent_mentioned"
+  | "agent_review"
+  | "agent_approved"
+  | "agent_challenged"
+  | "agent_delegated"
+  | "agent_claimed";
 
 export interface SystemStatus {
   gatewayConnected: boolean;
@@ -186,15 +191,20 @@ export interface SystemStatus {
 
 // Real-time update events
 export interface RealtimeEvent {
-  type: 'agent_update' | 'task_update' | 'session_update' | 'activity' | 'system_status';
+  type:
+    | "agent_update"
+    | "task_update"
+    | "session_update"
+    | "activity"
+    | "system_status";
   payload: Agent | Task | Session | ActivityEvent | SystemStatus;
   timestamp: Date;
 }
 
 // WebSocket outgoing message types
 export interface GatewayMessage {
-  action: 'subscribe' | 'unsubscribe' | 'ping' | 'pong';
-  channels?: ('agents' | 'tasks' | 'sessions' | 'activities' | 'system')[];
+  action: "subscribe" | "unsubscribe" | "ping" | "pong";
+  channels?: ("agents" | "tasks" | "sessions" | "activities" | "system")[];
   timestamp?: number;
   data?: Record<string, unknown>;
 }

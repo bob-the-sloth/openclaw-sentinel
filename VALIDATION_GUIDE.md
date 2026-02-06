@@ -2,10 +2,10 @@
 
 ## Prerequisites
 
-1. **Gateway Running**: Ensure OpenClaw gateway is running on minimac
+1. **Gateway Running**: Ensure OpenClaw gateway is running on clawbob
 
    ```bash
-   # On minimac (or via SSH/VNC)
+   # On clawbob (or via SSH/VNC)
    openclaw gateway status
    # Should show: Running
    ```
@@ -13,11 +13,12 @@
 2. **Tailscale Connected**: Verify Tailscale connection from bigmac
 
    ```bash
-   tailscale status | grep minimac
-   ping minimac.tail7248b9.ts.net
+   tailscale status | grep clawbob
+   ping clawbob.tail7248b9.ts.net
    ```
 
 3. **Dev Server Running**: Start the web UI dev server
+
    ```bash
    cd ~/projects/personal/openclaw-sentinel
    npm run dev
@@ -35,7 +36,7 @@
 Open this URL to configure gateway settings via query params:
 
 ```
-http://localhost:8080/?gatewayUrl=wss%3A%2F%2Fminimac.tail7248b9.ts.net&token=540737c58554b691ff63197499a2f9ba4fd5e194d7c560ae
+http://localhost:8080/?gatewayUrl=wss%3A%2F%2Fclawbob.tail7248b9.ts.net&token=57d7c9637bb667c84dd86eb309d79e9c6241d27ab7ab7c43
 ```
 
 **Expected Result**:
@@ -47,15 +48,15 @@ http://localhost:8080/?gatewayUrl=wss%3A%2F%2Fminimac.tail7248b9.ts.net&token=54
 
 1. Click the **Settings gear icon** (top right, next to theme toggle)
 2. In the dialog, verify:
-   - Gateway URL: `wss://minimac.tail7248b9.ts.net`
-   - Auth Token: `540737c5...` (visible)
+   - Gateway URL: `wss://clawbob.tail7248b9.ts.net`
+   - Auth Token: `57d7c963...` (visible)
 3. Click **Test** button
 
 **Expected Result**:
 
 - Button shows spinning loader
 - After 2-5 seconds: Green checkmark ✓
-- Toast notification: "Handshake successful - Connected and authenticated to wss://minimac.tail7248b9.ts.net"
+- Toast notification: "Handshake successful - Connected and authenticated to wss://clawbob.tail7248b9.ts.net"
 - Test status shows green text
 
 **If it fails**:
@@ -64,7 +65,7 @@ http://localhost:8080/?gatewayUrl=wss%3A%2F%2Fminimac.tail7248b9.ts.net&token=54
 - Error message shows specific issue:
   - "Connection failed" → Check Tailscale/network
   - "Handshake timeout" → Gateway may not be responding
-  - "Pairing required" → Need to approve device on minimac
+  - "Pairing required" → Need to approve device on clawbob
   - "Authentication failed" → Token mismatch
 
 ### 3. Verify Real-Time Connection
@@ -133,7 +134,7 @@ Click through each tab and verify panels populate from gateway:
 
 Open **Browser DevTools** → **Network** → **WS** tab:
 
-1. Find WebSocket connection to `minimac.tail7248b9.ts.net`
+1. Find WebSocket connection to `clawbob.tail7248b9.ts.net`
 2. Click it → **Messages** tab
 3. Should see:
    - **Outgoing**: `{"type":"req","id":"...","method":"connect",...}`
@@ -145,10 +146,10 @@ Open **Browser DevTools** → **Network** → **WS** tab:
 
 **Disconnect and reconnect**:
 
-1. On minimac: `openclaw gateway stop`
+1. On clawbob: `openclaw gateway stop`
 2. Watch UI connection status → "Reconnecting (1/5)"
 3. Wait ~2-5 seconds (exponential backoff)
-4. On minimac: `openclaw gateway start`
+4. On clawbob: `openclaw gateway start`
 5. UI should reconnect automatically
 6. Connection status → "Online" again
 7. Data should re-hydrate via `refreshAll()`
@@ -168,7 +169,7 @@ Open **Browser DevTools** → **Network** → **WS** tab:
 
 - Verify URL and token in Settings
 - Check Tailscale connectivity
-- Ensure gateway is running on minimac
+- Ensure gateway is running on clawbob
 
 ### Issue: "Pairing required" Error
 
@@ -176,7 +177,7 @@ Open **Browser DevTools** → **Network** → **WS** tab:
 **Solution**:
 
 ```bash
-# On minimac
+# On clawbob
 openclaw devices list
 # Find the requestId for bigmac device
 openclaw devices approve <requestId>
@@ -193,14 +194,14 @@ openclaw devices approve <requestId>
 
 ### Issue: WebSocket Connection Closed Immediately
 
-**Cause**: Token mismatch between bigmac and minimac
+**Cause**: Token mismatch between bigmac and clawbob
 **Solution**:
 
 ```bash
 # Verify tokens match
 # On bigmac:
 cat ~/.openclaw/openclaw.json | grep "gateway.remote.token"
-# On minimac:
+# On clawbob:
 cat ~/.openclaw/openclaw.json | grep "gateway.auth.token"
 # They should be identical
 ```
@@ -224,7 +225,7 @@ cat ~/.openclaw/openclaw.json | grep "gateway.auth.token"
 ## Debugging Commands
 
 ```bash
-# Check gateway logs (minimac)
+# Check gateway logs (clawbob)
 tail -f ~/.openclaw/logs/gateway.log
 
 # Test gateway reachability (bigmac)

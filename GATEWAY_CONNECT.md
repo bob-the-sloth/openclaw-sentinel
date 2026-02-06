@@ -2,10 +2,10 @@
 
 ## Quick Connect URL
 
-Use this URL to connect the web UI to your remote gateway on minimac:
+Use this URL to connect the web UI to your remote gateway on clawbob:
 
 ```
-http://localhost:8080/?gatewayUrl=wss%3A%2F%2Fminimac.tail7248b9.ts.net&token=540737c58554b691ff63197499a2f9ba4fd5e194d7c560ae
+http://localhost:8080/?gatewayUrl=wss%3A%2F%2Fclawbob.tail7248b9.ts.net&token=57d7c9637bb667c84dd86eb309d79e9c6241d27ab7ab7c43
 ```
 
 ## URL Parameters
@@ -14,8 +14,8 @@ The web UI supports the following query parameters for bootstrap configuration:
 
 | Parameter     | Description                       | Example                                           |
 | ------------- | --------------------------------- | ------------------------------------------------- |
-| `gatewayUrl`  | WebSocket URL (URL-encoded)       | `wss%3A%2F%2Fminimac.tail7248b9.ts.net`           |
-| `token`       | Gateway auth token                | `540737c5...`                                     |
+| `gatewayUrl`  | WebSocket URL (URL-encoded)       | `wss%3A%2F%2Fclawbob.tail7248b9.ts.net`           |
+| `token`       | Gateway auth token                | `57d7c963...`                                     |
 | `deviceToken` | Device pairing token (optional)   | `abc123...`                                       |
 | `scopes`      | Comma-separated scopes (optional) | `operator.read,operator.write,operator.approvals` |
 
@@ -58,19 +58,19 @@ After opening the bootstrap URL:
 
 ### "Connection failed" / "Handshake timeout"
 
-- Verify Tailscale is connected: `tailscale status | grep minimac`
-- Check gateway is running on minimac: `openclaw gateway status`
-- Ping the gateway: `ping minimac.tail7248b9.ts.net`
+- Verify Tailscale is connected: `tailscale status | grep clawbob`
+- Check gateway is running on clawbob: `openclaw gateway status`
+- Ping the gateway: `ping clawbob.tail7248b9.ts.net`
 
 ### "Pairing required"
 
-- Run on minimac: `openclaw devices list`
+- Run on clawbob: `openclaw devices list`
 - Approve device: `openclaw devices approve <requestId>`
 
 ### Token mismatch
 
 - Token in URL must match `~/.openclaw/openclaw.json` → `gateway.remote.token` on bigmac
-- And match `gateway.auth.token` on minimac
+- And match `gateway.auth.token` on clawbob
 
 ## Protocol Reference
 

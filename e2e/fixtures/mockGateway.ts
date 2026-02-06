@@ -6,13 +6,13 @@ import { Page } from "@playwright/test";
  */
 
 export interface MockGatewayState {
-  agents?: any[];
-  skills?: any[];
-  sessions?: any[];
-  missions?: any[];
-  nodes?: any[];
-  approvals?: any[];
-  health?: any;
+  agents?: Record<string, unknown>[];
+  skills?: Record<string, unknown>[];
+  sessions?: Record<string, unknown>[];
+  missions?: Record<string, unknown>[];
+  nodes?: Record<string, unknown>[];
+  approvals?: Record<string, unknown>[];
+  health?: Record<string, unknown>;
 }
 
 export interface MockGatewayOptions {
@@ -136,7 +136,10 @@ const DEFAULT_SUPPORTED_METHODS = [
   "agent",
 ];
 
-export async function installMockGateway(page: Page, options: MockGatewayOptions = {}) {
+export async function installMockGateway(
+  page: Page,
+  options: MockGatewayOptions = {},
+) {
   const state = { ...DEFAULT_STATE, ...options.initialState };
   const supportedMethods = new Set(
     options.supportedMethods ?? DEFAULT_SUPPORTED_METHODS,
@@ -145,10 +148,28 @@ export async function installMockGateway(page: Page, options: MockGatewayOptions
   await page.routeWebSocket("ws://127.0.0.1:18789", (ws) => {
     ws.onMessage((message) => {
       try {
-        const frame = JSON.parse(message);
+        const frame = JSON.parse(message) as Partial<{
+          type: string;
+          id: string | number;
+          method: string;
+          params: Record<string, unknown>;
+        }>;
 
-        if (frame.type === "req") {
-          handleRequest(ws, frame, state, supportedMethods);
+        if (
+          frame.type === "req" &&
+          (typeof frame.id === "string" || typeof frame.id === "number") &&
+          typeof frame.method === "string"
+        ) {
+          handleRequest(
+            ws,
+            {
+              id: frame.id,
+              method: frame.method,
+              params: frame.params ?? {},
+            },
+            state,
+            supportedMethods,
+          );
         }
       } catch (error) {
         console.error("[MockGateway] Failed to parse message:", error);
@@ -158,8 +179,12 @@ export async function installMockGateway(page: Page, options: MockGatewayOptions
 }
 
 function handleRequest(
-  ws: any,
-  frame: any,
+  ws: { send: (message: string) => void },
+  frame: {
+    id: string | number;
+    method: string;
+    params: Record<string, unknown>;
+  },
   state: MockGatewayState,
   supportedMethods: Set<string>,
 ) {
@@ -268,38 +293,18 @@ function handleRequest(
       );
       break;
 
-    case "sessions.list": {
-      // Combine sessions with missions for proper mapping
-      const sessionsWithMissions = [
-        ...(state.sessions || []),
-        ...(state.missions || []).map((mission) => ({
-          id: mission.id,
-          sessionKey: mission.id,
-          agentId: mission.agentId || "agent-001",
-          origin: "web",
-          status: mission.status || "idle",
-          tokensUsed: 0,
-          transcript: [],
-          createdAt: mission.createdAt,
-          updatedAt: mission.updatedAt,
-          metadata: {
-            title: mission.title,
-          },
-        })),
-      ];
-
+    case "sessions.list":
       ws.send(
         JSON.stringify({
           type: "res",
           id,
           ok: true,
           payload: {
-            sessions: sessionsWithMissions,
+            sessions: state.sessions ?? [],
           },
         }),
       );
       break;
-    }
 
     case "skills.status":
       ws.send(
@@ -309,6 +314,13 @@ function handleRequest(
           ok: true,
           payload: {
             skills: (state.skills ?? []).map((skill) => {
+              const requirements = Array.isArray(skill.requirements)
+                ? (skill.requirements as Array<{
+                    type?: string;
+                    name?: string;
+                    installed?: boolean;
+                  }>)
+                : [];
               const bins: string[] = [];
               const env: string[] = [];
               const config: string[] = [];
@@ -316,16 +328,16 @@ function handleRequest(
               const missingEnv: string[] = [];
               const missingConfig: string[] = [];
 
-              (skill.requirements ?? []).forEach((req: any) => {
+              requirements.forEach((req) => {
                 if (req.type === "binary") {
-                  bins.push(req.name);
-                  if (!req.installed) missingBins.push(req.name);
+                  if (req.name) bins.push(req.name);
+                  if (req.name && !req.installed) missingBins.push(req.name);
                 } else if (req.type === "api_key") {
-                  env.push(req.name);
-                  if (!req.installed) missingEnv.push(req.name);
+                  if (req.name) env.push(req.name);
+                  if (req.name && !req.installed) missingEnv.push(req.name);
                 } else {
-                  config.push(req.name);
-                  if (!req.installed) missingConfig.push(req.name);
+                  if (req.name) config.push(req.name);
+                  if (req.name && !req.installed) missingConfig.push(req.name);
                 }
               });
 
@@ -335,9 +347,7 @@ function handleRequest(
                 description: skill.description,
                 category: skill.category,
                 disabled: !skill.enabled,
-                eligible: (skill.requirements ?? []).every(
-                  (req: any) => req.installed,
-                ),
+                eligible: requirements.every((req) => req.installed),
                 emoji: skill.icon,
                 source: "mock",
                 requirements: {
@@ -378,11 +388,16 @@ function handleRequest(
     case "skills.update": {
       const skillKey = params?.skillKey;
       if (skillKey && state.skills) {
-        const skill = state.skills.find((s) => s.id === skillKey);
+        const skill = state.skills.find(
+          (s) => (s.id as string | undefined) === skillKey,
+        );
         if (skill) {
-          const patch = Array.isArray(params?.patch) ? params.patch : [];
-          const patchDisabled = patch.find((entry: any) => entry?.path === "/disabled")
-            ?.value;
+          const patch = Array.isArray(params?.patch)
+            ? (params.patch as Array<{ path?: string; value?: unknown }>)
+            : [];
+          const patchDisabled = patch.find(
+            (entry) => entry?.path === "/disabled",
+          )?.value;
           const configDisabled =
             typeof params?.config?.disabled === "boolean"
               ? params.config.disabled
@@ -414,7 +429,9 @@ function handleRequest(
     case "skills.toggle": {
       const skillId = params?.id;
       if (skillId && state.skills) {
-        const skill = state.skills.find((s) => s.id === skillId);
+        const skill = state.skills.find(
+          (s) => (s.id as string | undefined) === skillId,
+        );
         if (skill) {
           skill.enabled = !skill.enabled;
         }
@@ -473,7 +490,9 @@ function handleRequest(
     case "exec.approval.resolve": {
       const approvalId = params?.id;
       if (approvalId && state.approvals) {
-        state.approvals = state.approvals.filter((a) => a.id !== approvalId);
+        state.approvals = state.approvals.filter(
+          (a) => (a.id as string | undefined) !== approvalId,
+        );
       }
       ws.send(
         JSON.stringify({

@@ -40,7 +40,9 @@ function createWrapper() {
 
 async function getLatestMockClient() {
   const { OpenClawClient } = await import('@/openclaw/client');
-  const ctorMock = OpenClawClient as unknown as { mock: { results: Array<{ value: any }> } };
+  const ctorMock = OpenClawClient as unknown as {
+    mock: { results: Array<{ value: { call: ReturnType<typeof vi.fn> } }> };
+  };
   return ctorMock.mock.results[ctorMock.mock.results.length - 1]?.value;
 }
 
@@ -288,13 +290,23 @@ describe('useOpenClawClient', () => {
         wrapper: createWrapper(),
       });
 
-      const listenersBefore = (OpenClawStore as any).listeners?.size ?? 0;
+      const listenersBefore =
+        (
+          OpenClawStore as unknown as {
+            listeners?: { size?: number };
+          }
+        ).listeners?.size ?? 0;
 
       unmount();
 
       // After unmount, listener count should decrease or stay same
       // (depending on other active subscriptions)
-      const listenersAfter = (OpenClawStore as any).listeners?.size ?? 0;
+      const listenersAfter =
+        (
+          OpenClawStore as unknown as {
+            listeners?: { size?: number };
+          }
+        ).listeners?.size ?? 0;
       expect(listenersAfter).toBeLessThanOrEqual(listenersBefore);
     });
   });
@@ -430,7 +442,11 @@ describe('useOpenClawClient', () => {
 
       expect(
         mockClient.call.mock.calls.some(
-          (args: any[]) => args[0] === 'skills.toggle' && args[1]?.id === 'skill-1',
+          (args: unknown[]) =>
+            args[0] === 'skills.toggle' &&
+            typeof args[1] === 'object' &&
+            args[1] !== null &&
+            (args[1] as { id?: string }).id === 'skill-1',
         ),
       ).toBe(true);
       expect(OpenClawStore.getState().skills[0].enabled).toBe(false);

@@ -146,21 +146,26 @@ CSS layout variables in `src/index.css`:
 - Mock gateway: `e2e/fixtures/mockGateway.ts` — injects WebSocket mocks via `installMockGateway(page)`
 - Auto-starts dev server on `127.0.0.1:8080`
 - `playwright.config.ts` overrides `VITE_GATEWAY_URL` to isolate E2E tests from `.env` credentials
+- **Important**: Mock gateway provides 2 agents (not 5 from demo mode). E2E assertions must match mock gateway state, not `mockData.ts`
 
 ## Key RPC Methods
 
-| Method                                          | Purpose                               |
-| ----------------------------------------------- | ------------------------------------- |
-| `connect`                                       | Handshake with signed device identity |
-| `agents.list`                                   | Fetch configured AI agents            |
-| `system-presence`                               | Fetch connected WebSocket clients     |
-| `sessions.list` / `sessions.patch`              | Session management                    |
-| `skills.status` / `skills.update`               | Skills management (current)           |
-| `skills.list` / `skills.toggle`                 | Skills management (legacy fallback)   |
-| `node.list` / `node.describe`                   | Node management                       |
-| `exec.approvals.list` / `exec.approvals.get`    | Pending approvals listing             |
-| `exec.approval.resolve`                          | Resolve approvals                     |
-| `chat.history` / `chat.send`                    | Chat messages                         |
+| Method                                       | Purpose                               |
+| -------------------------------------------- | ------------------------------------- |
+| `connect`                                    | Handshake with signed device identity |
+| `agents.list`                                | Fetch configured AI agents            |
+| `system-presence`                            | Fetch connected WebSocket clients     |
+| `sessions.list` / `sessions.patch`           | Session management                    |
+| `skills.status` / `skills.update`            | Skills management (current)           |
+| `skills.list` / `skills.toggle`              | Skills management (legacy fallback)   |
+| `node.list` / `node.describe`                | Node management                       |
+| `exec.approvals.list` / `exec.approvals.get` | Pending approvals listing             |
+| `exec.approval.resolve`                      | Resolve approvals                     |
+| `chat.history` / `chat.send`                 | Chat messages                         |
+
+## TypeScript Config
+
+Relaxed strictness: `strictNullChecks: false`, `noImplicitAny: false`. Don't add unnecessary null guards for internal code.
 
 ## Import Alias
 

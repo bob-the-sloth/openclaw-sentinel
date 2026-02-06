@@ -4,6 +4,16 @@ import { OpenClawClient } from "@/openclaw/client";
 import type { GatewayEvent, GatewayMethod, HelloOk } from "@/openclaw/protocol";
 import { helloOkSchema } from "@/openclaw/protocol";
 import {
+  createUnknownCapabilities,
+  deriveCapabilitiesFromHello,
+  hasRequiredScopes,
+  isMethodSupported,
+} from "@/openclaw/capabilities";
+import {
+  callWithFallback as callWithFallbackRpc,
+  classifyRpcError,
+} from "@/openclaw/rpcAdapter";
+import {
   mapAgent,
   mapAgentFromConfig,
   mapApproval,
@@ -23,12 +33,49 @@ import {
 } from "@/openclaw/store";
 import type { TaskStatus, Task } from "@/types/openclaw";
 import { useGatewaySettings } from "@/contexts/GatewaySettingsContext";
+import type { LogEntry } from "@/types/logs";
 
 export interface OpenClawActions {
   refreshAll: () => Promise<void>;
   sendMission: (input: string, sessionKey?: string) => Promise<void>;
+  abortChat: (sessionKey: string) => Promise<void>;
+  injectChat: (
+    sessionKey: string,
+    role: "system" | "tool",
+    content: string,
+  ) => Promise<void>;
   toggleSkill: (skillId: string) => Promise<void>;
+  installSkill: (skillKey: string) => Promise<void>;
+  updateSkillConfig: (
+    skillKey: string,
+    config: Record<string, unknown>,
+  ) => Promise<void>;
   setSelectedSession: (sessionKey: string) => void;
+  patchSession: (
+    sessionKey: string,
+    patch: Record<string, unknown>,
+  ) => Promise<void>;
+  deleteSession: (sessionKey: string, confirmToken: string) => Promise<void>;
+  refreshPresence: () => Promise<void>;
+  listCron: () => Promise<void>;
+  createCronJob: (job: Record<string, unknown>) => Promise<void>;
+  runCronJob: (jobId: string) => Promise<void>;
+  toggleCronJob: (jobId: string, enabled: boolean) => Promise<void>;
+  runWebLoginAction: (
+    action: "start" | "status" | "abort",
+    channelId: string,
+  ) => Promise<void>;
+  fetchConfig: () => Promise<void>;
+  setConfig: (nextConfig: Record<string, unknown>) => Promise<void>;
+  applyConfig: (confirmText: string) => Promise<void>;
+  tailLogs: (enabled: boolean) => Promise<void>;
+  runUpdate: (mode: "package" | "git", confirmText: string) => Promise<void>;
+  callDebugRpc: (
+    method: string,
+    params?: Record<string, unknown>,
+  ) => Promise<unknown>;
+  setApprovalPolicy: (mode: "ask" | "allowlist" | "auto") => Promise<void>;
+  setApprovalAllowlist: (patterns: string[]) => Promise<void>;
   updateMissionStatus: (missionId: string, status: TaskStatus) => void;
   reorderMissions: (
     activeId: string,
@@ -83,6 +130,22 @@ interface GatewayErrorDetails {
   hint: string;
 }
 
+type JsonRecord = Record<string, unknown>;
+
+function asRecord(value: unknown): JsonRecord {
+  if (value && typeof value === "object") {
+    return value as JsonRecord;
+  }
+  return {};
+}
+
+function asRecordArray(value: unknown): JsonRecord[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter(
+    (item): item is JsonRecord => Boolean(item) && typeof item === "object",
+  );
+}
+
 function isMethodMissingError(message: string): boolean {
   const lower = message.toLowerCase();
   return (
@@ -96,12 +159,16 @@ function isMethodMissingError(message: string): boolean {
 
 function extractErrorKind(error: unknown): ErrorKind {
   const message =
-    error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+    error instanceof Error
+      ? error.message.toLowerCase()
+      : String(error).toLowerCase();
 
   if (isMethodMissingError(message)) return "method_not_found";
   if (message.includes("missing scope")) return "missing_scope";
-  if (message.includes("unauthorized") || message.includes("token")) return "auth";
-  if (message.includes("timeout") || message.includes("timed out")) return "timeout";
+  if (message.includes("unauthorized") || message.includes("token"))
+    return "auth";
+  if (message.includes("timeout") || message.includes("timed out"))
+    return "timeout";
   if (message.includes("origin not allowed")) return "origin_not_allowed";
   if (message.includes("not connected")) return "not_connected";
   return "other";
@@ -124,8 +191,7 @@ function describeGatewayError(error: unknown): GatewayErrorDetails {
         kind,
         message,
         title: "Insufficient permissions",
-        hint:
-          "Device needs scope approval. Run: openclaw devices approve <deviceId> --scopes operator.read,operator.write,operator.approvals",
+        hint: "Device needs scope approval. Run: openclaw devices approve <deviceId> --scopes operator.read,operator.write,operator.approvals",
       };
     case "timeout":
       return {
@@ -146,8 +212,7 @@ function describeGatewayError(error: unknown): GatewayErrorDetails {
         kind,
         message,
         title: "Origin not allowed",
-        hint:
-          "Allow both http://localhost:8080 and http://127.0.0.1:8080 in gateway.controlUi.allowedOrigins",
+        hint: "Allow both http://localhost:8080 and http://127.0.0.1:8080 in gateway.controlUi.allowedOrigins",
       };
     case "method_not_found":
       return {
@@ -231,16 +296,85 @@ export function useOpenClawClient(): OpenClawActions {
   const reconnectAttemptsRef = useRef(0);
   const reconnectTimeoutRef = useRef<number | null>(null);
   const hasHydratedFromGatewayRef = useRef(false);
+  const capabilitiesRef = useRef(createUnknownCapabilities());
+  const logsStreamingRef = useRef(false);
 
-  const enqueueEvent = useCallback((event: GatewayEvent) => {
-    eventQueueRef.current.push(event);
-    if (rafRef.current === null) {
-      rafRef.current = window.requestAnimationFrame(() => {
-        rafRef.current = null;
-        flushEvents();
-      });
-    }
-  }, []);
+  const appendAudit = useCallback(
+    (
+      action: string,
+      status: "started" | "success" | "failure",
+      details?: string,
+    ) => {
+      OpenClawStore.setState((prev) => ({
+        auditTrail: [
+          {
+            id: crypto.randomUUID(),
+            action,
+            status,
+            details,
+            timestamp: new Date().toISOString(),
+          },
+          ...prev.auditTrail,
+        ].slice(0, 200),
+      }));
+    },
+    [],
+  );
+
+  const guardAction = useCallback(
+    (
+      actionName: string,
+      method: GatewayMethod,
+      options?: {
+        requiredConfirmText?: string;
+        providedConfirmText?: string;
+      },
+    ) => {
+      const state = OpenClawStore.getState();
+      if (state.connectionInfo.status !== "connected") {
+        toast({
+          title: "Gateway not connected",
+          description: `Connect before running ${actionName}.`,
+          variant: "destructive",
+        });
+        return false;
+      }
+
+      const support = isMethodSupported(capabilitiesRef.current, method);
+      if (support.status === "unsupported") {
+        toast({
+          title: "Method unsupported",
+          description: support.reason ?? `${method} is not available`,
+          variant: "destructive",
+        });
+        return false;
+      }
+
+      if (!hasRequiredScopes(capabilitiesRef.current, method)) {
+        toast({
+          title: "Missing scope",
+          description: `Current device lacks scope required for ${method}.`,
+          variant: "destructive",
+        });
+        return false;
+      }
+
+      if (
+        options?.requiredConfirmText &&
+        options.providedConfirmText !== options.requiredConfirmText
+      ) {
+        toast({
+          title: "Confirmation required",
+          description: `Type "${options.requiredConfirmText}" to confirm this action.`,
+          variant: "destructive",
+        });
+        return false;
+      }
+
+      return true;
+    },
+    [toast],
+  );
 
   const flushEvents = useCallback(() => {
     const queue = [...eventQueueRef.current];
@@ -259,6 +393,22 @@ export function useOpenClawClient(): OpenClawActions {
       let nextState = { ...prev };
 
       queue.forEach((event) => {
+        nextState = {
+          ...nextState,
+          debug: {
+            ...nextState.debug,
+            eventBuffer: [
+              {
+                id: crypto.randomUUID(),
+                event: event.event,
+                payload: event.payload,
+                ts: new Date().toISOString(),
+              },
+              ...nextState.debug.eventBuffer,
+            ].slice(0, 500),
+          },
+        };
+
         const activity = mapActivityFromEvent(event);
         if (activity) {
           nextState = {
@@ -268,11 +418,12 @@ export function useOpenClawClient(): OpenClawActions {
         }
 
         if (event.event === "chat") {
-          const payload = event.payload as any;
+          const payload = asRecord(event.payload);
+          const session = asRecord(payload.session);
           const sessionKey =
-            payload?.sessionKey ?? payload?.session?.key ?? payload?.sessionId;
+            payload.sessionKey ?? session.key ?? payload.sessionId;
           if (sessionKey) {
-            const message = mapChatMessage(payload?.message ?? payload);
+            const message = mapChatMessage(asRecord(payload.message ?? payload));
             const existing = nextState.chatBySession[sessionKey] ?? [];
             nextState = {
               ...nextState,
@@ -296,7 +447,7 @@ export function useOpenClawClient(): OpenClawActions {
         }
 
         if (event.event === "agent") {
-          const payload = event.payload as any;
+          const payload = asRecord(event.payload);
           const mission = mapMission(payload);
           nextState = {
             ...nextState,
@@ -309,15 +460,18 @@ export function useOpenClawClient(): OpenClawActions {
         }
 
         if (event.event === "presence") {
-          const payload = event.payload as any;
-          const agentsPayload = payload?.agents ?? payload?.presence ?? [];
+          const payload = asRecord(event.payload);
+          const agentsPayload = payload.agents ?? payload.presence ?? [];
           if (Array.isArray(agentsPayload)) {
             // Only update agents already known from agents.list — don't add
             // connected WebSocket clients (operators/nodes) as new agents.
             const knownIds = new Set(nextState.agents.map((a) => a.id));
             const updates = agentsPayload
-              .filter((item: any) => knownIds.has(item?.id ?? item?.agentId))
-              .map((item: any) => mapAgent(item));
+              .map((item) => asRecord(item))
+              .filter((item) =>
+                knownIds.has(String(item.id ?? item.agentId ?? "")),
+              )
+              .map((item) => mapAgent(item));
             if (updates.length > 0) {
               nextState = {
                 ...nextState,
@@ -330,7 +484,7 @@ export function useOpenClawClient(): OpenClawActions {
         }
 
         if (event.event === "health") {
-          const payload = event.payload as any;
+          const payload = asRecord(event.payload);
           nextState = {
             ...nextState,
             systemStatus: mapSystemStatus(payload, nextState.systemStatus),
@@ -338,7 +492,7 @@ export function useOpenClawClient(): OpenClawActions {
         }
 
         if (event.event === "exec.approval.requested") {
-          const payload = event.payload as any;
+          const payload = asRecord(event.payload);
           const approval = mapApproval({ ...payload, source: "event" });
           nextState = {
             ...nextState,
@@ -349,10 +503,110 @@ export function useOpenClawClient(): OpenClawActions {
             ),
           };
         }
+
+        if (event.event === "session.start") {
+          const payload = asRecord(event.payload);
+          const session = mapSession(payload);
+          nextState = {
+            ...nextState,
+            sessions: mergeById(
+              nextState.sessions,
+              [session],
+              (next, existing) => mapSession(next, existing),
+            ),
+          };
+        }
+
+        if (event.event === "session.end") {
+          const payload = asRecord(event.payload);
+          const sessionKey = payload?.sessionKey ?? payload?.key ?? payload?.id;
+          if (sessionKey) {
+            nextState = {
+              ...nextState,
+              sessions: nextState.sessions.map((session) =>
+                session.sessionKey === sessionKey || session.id === sessionKey
+                  ? { ...session, status: "closed" as const }
+                  : session,
+              ),
+            };
+          }
+        }
+
+        if (event.event === "skill.updated") {
+          const payload = asRecord(event.payload);
+          const updatedSkill = mapSkill(payload);
+          nextState = {
+            ...nextState,
+            skills: mergeById(
+              nextState.skills,
+              [updatedSkill],
+              (next, existing) => mapSkill(next, existing),
+            ),
+          };
+        }
+
+        if (event.event === "node.status") {
+          const payload = asRecord(event.payload);
+          const updatedNode = mapNode(payload);
+          nextState = {
+            ...nextState,
+            nodes: nextState.nodes.some((n) => n.id === updatedNode.id)
+              ? nextState.nodes.map((n) =>
+                  n.id === updatedNode.id ? updatedNode : n,
+                )
+              : [...nextState.nodes, updatedNode],
+          };
+        }
+
+        if (event.event === "logs.line") {
+          const payload = asRecord(event.payload);
+          const entry: LogEntry = {
+            id:
+              payload?.id ?? `log-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+            ts: payload?.ts ?? new Date().toISOString(),
+            level: payload?.level ?? "info",
+            source: payload?.source ?? "gateway",
+            message:
+              payload?.message ??
+              (typeof payload === "string"
+                ? payload
+                : JSON.stringify(payload ?? {})),
+            metadata: payload,
+          };
+          nextState = {
+            ...nextState,
+            logs: {
+              ...nextState.logs,
+              entries: [entry, ...nextState.logs.entries].slice(0, 5000),
+            },
+          };
+        }
+
+        if (event.event === "update.done") {
+          const payload = asRecord(event.payload);
+          const report = {
+            id: payload?.id ?? `update-${Date.now()}`,
+            mode: payload?.mode ?? "package",
+            status: payload?.ok ? "ok" : "error",
+            startedAt: payload?.startedAt ?? new Date().toISOString(),
+            completedAt: payload?.completedAt ?? new Date().toISOString(),
+            output: payload?.output ?? "",
+            restartRequired: Boolean(payload?.restartRequired),
+          } as const;
+
+          nextState = {
+            ...nextState,
+            update: {
+              latest: report,
+              history: [report, ...nextState.update.history].slice(0, 50),
+            },
+          };
+        }
       });
 
       nextState = {
         ...nextState,
+        lastSyncAt: new Date().toISOString(),
         systemStatus: {
           ...nextState.systemStatus,
           tasksInQueue: nextState.missions.filter(
@@ -367,6 +621,19 @@ export function useOpenClawClient(): OpenClawActions {
       return nextState;
     });
   }, []);
+
+  const enqueueEvent = useCallback(
+    (event: GatewayEvent) => {
+      eventQueueRef.current.push(event);
+      if (rafRef.current === null) {
+        rafRef.current = window.requestAnimationFrame(() => {
+          rafRef.current = null;
+          flushEvents();
+        });
+      }
+    },
+    [flushEvents],
+  );
 
   const updateConnectionInfo = useCallback(
     (updates: Partial<import("@/config/gateway").ConnectionInfo>) => {
@@ -431,6 +698,21 @@ export function useOpenClawClient(): OpenClawActions {
       if (!parsed.success) return;
 
       const hello = parsed.data as HelloOk;
+      const derived = deriveCapabilitiesFromHello(payload);
+      capabilitiesRef.current = derived;
+
+      OpenClawStore.setState((prev) => ({
+        activeScopes: derived.scopes,
+        methodSupport: derived.methods,
+        lastSyncAt: new Date().toISOString(),
+        overview: {
+          ...prev.overview,
+          presence: Array.isArray(hello.snapshot?.presence)
+            ? asRecordArray(hello.snapshot?.presence)
+            : prev.overview.presence,
+        },
+      }));
+
       if (
         hello.auth?.deviceToken &&
         hello.auth.deviceToken !== settings.deviceToken
@@ -461,10 +743,13 @@ export function useOpenClawClient(): OpenClawActions {
             agents: mergeById(
               prev.agents,
               presenceEntries
-                .filter((item: any) =>
-                  prev.agents.some((agent) => agent.id === (item?.id ?? item?.agentId)),
+                .map((item) => asRecord(item))
+                .filter((item) =>
+                  prev.agents.some(
+                    (agent) => agent.id === String(item.id ?? item.agentId ?? ""),
+                  ),
                 )
-                .map((item: any) => mapAgent(item)),
+                .map((item) => mapAgent(item)),
               (next, existing) => mapAgent(next, existing),
             ),
           }));
@@ -489,23 +774,32 @@ export function useOpenClawClient(): OpenClawActions {
     let approvalsListSupported: boolean | null =
       OpenClawStore.getState().connectionInfo.approvalsListSupported;
 
-    const healthResult = await refreshDomain("health", () => client.call("health"));
+    const healthResult = await refreshDomain("health", () =>
+      client.call("health"),
+    );
     if (healthResult.ok) {
       successCount += 1;
       OpenClawStore.setState((prev) => ({
-        systemStatus: mapSystemStatus(healthResult.payload as any, prev.systemStatus),
+        systemStatus: mapSystemStatus(
+          asRecord(healthResult.payload),
+          prev.systemStatus,
+        ),
       }));
     } else {
       warnings.push(healthResult.warning);
       refreshErrors.push(healthResult.error);
     }
 
-    const agentsResult = await refreshDomain("agents", () => client.call("agents.list"));
+    const agentsResult = await refreshDomain("agents", () =>
+      client.call("agents.list"),
+    );
     if (agentsResult.ok) {
       successCount += 1;
-      const agentRows = (agentsResult.payload as any)?.agents ?? [];
+      const agentRows = asRecord(agentsResult.payload).agents ?? [];
       if (Array.isArray(agentRows) && agentRows.length > 0) {
-        const agents = agentRows.map((row: any) => mapAgentFromConfig(row));
+        const agents = asRecordArray(agentRows).map((row) =>
+          mapAgentFromConfig(row as { id: string; name?: string; role?: string }),
+        );
         OpenClawStore.setState((prev) => ({
           agents: mergeById(prev.agents, agents, (next, existing) =>
             mapAgentFromConfig(next, existing),
@@ -529,9 +823,9 @@ export function useOpenClawClient(): OpenClawActions {
       const sessions = sessionsResult.payload;
       const sessionList = Array.isArray(sessions)
         ? sessions
-        : ((sessions as any)?.sessions ?? []);
+        : (asRecord(sessions).sessions ?? []);
       if (Array.isArray(sessionList)) {
-        const mappedSessions = (sessionList as any[]).map((session) =>
+        const mappedSessions = asRecordArray(sessionList).map((session) =>
           mapSession(session),
         );
         OpenClawStore.setState((prev) => ({
@@ -546,24 +840,6 @@ export function useOpenClawClient(): OpenClawActions {
               return acc;
             },
             { ...prev.chatBySession },
-          ),
-        }));
-
-        const mappedMissions = mappedSessions.map((session) =>
-          mapMission({
-            id: session.id,
-            sessionKey: session.sessionKey,
-            status: session.status,
-            title: session.metadata?.title ?? session.sessionKey,
-            agentId: session.agentId,
-            createdAt: session.createdAt,
-            updatedAt: session.updatedAt,
-          }),
-        );
-
-        OpenClawStore.setState((prev) => ({
-          missions: mergeById(prev.missions, mappedMissions, (next, existing) =>
-            mapMission(next, existing),
           ),
         }));
       }
@@ -583,9 +859,11 @@ export function useOpenClawClient(): OpenClawActions {
       const skillsPayload = skillsResult.payload.payload;
       const skillsList = Array.isArray(skillsPayload)
         ? skillsPayload
-        : ((skillsPayload as any)?.skills ?? []);
+        : (asRecord(skillsPayload).skills ?? []);
       if (Array.isArray(skillsList)) {
-        const mappedSkills = (skillsList as any[]).map((skill) => mapSkill(skill));
+        const mappedSkills = asRecordArray(skillsList).map((skill) =>
+          mapSkill(skill),
+        );
         OpenClawStore.setState((prev) => ({
           skills: mergeById(prev.skills, mappedSkills, (next, existing) =>
             mapSkill(next, existing),
@@ -597,15 +875,17 @@ export function useOpenClawClient(): OpenClawActions {
       refreshErrors.push(skillsResult.error);
     }
 
-    const nodesResult = await refreshDomain("nodes", () => client.call("node.list"));
+    const nodesResult = await refreshDomain("nodes", () =>
+      client.call("node.list"),
+    );
     if (nodesResult.ok) {
       successCount += 1;
       const nodesPayload = nodesResult.payload;
       const nodeList = Array.isArray(nodesPayload)
         ? nodesPayload
-        : ((nodesPayload as any)?.nodes ?? []);
+        : (asRecord(nodesPayload).nodes ?? []);
       if (Array.isArray(nodeList)) {
-        const mappedNodes = (nodeList as any[]).map((node) => mapNode(node));
+        const mappedNodes = asRecordArray(nodeList).map((node) => mapNode(node));
         OpenClawStore.setState({ nodes: mappedNodes });
       }
     } else {
@@ -624,15 +904,15 @@ export function useOpenClawClient(): OpenClawActions {
       const approvalsPayload = approvalsResult.payload.payload;
       const approvalList = Array.isArray(approvalsPayload)
         ? approvalsPayload
-        : Array.isArray((approvalsPayload as any)?.approvals)
-          ? (approvalsPayload as any).approvals
-          : Array.isArray((approvalsPayload as any)?.pending)
-            ? (approvalsPayload as any).pending
-          : null;
+        : Array.isArray(asRecord(approvalsPayload).approvals)
+          ? asRecord(approvalsPayload).approvals
+          : Array.isArray(asRecord(approvalsPayload).pending)
+            ? asRecord(approvalsPayload).pending
+            : null;
 
       if (approvalList) {
         approvalsListSupported = true;
-        const mappedApprovals = (approvalList as any[]).map((approval) =>
+        const mappedApprovals = asRecordArray(approvalList).map((approval) =>
           mapApproval({ ...approval, source: "list" }),
         );
         OpenClawStore.setState({ approvals: mappedApprovals });
@@ -655,9 +935,136 @@ export function useOpenClawClient(): OpenClawActions {
       }
     }
 
-    // Enrich agents with session activity counts
+    const statusResult = await refreshDomain("status", () =>
+      callWithFallbackRpc(client, [{ method: "status" }, { method: "health" }]),
+    );
+    if (statusResult.ok) {
+      successCount += 1;
+      OpenClawStore.setState((prev) => ({
+        overview: {
+          ...prev.overview,
+          statusPayload: asRecord(statusResult.payload).payload
+            ? asRecord(asRecord(statusResult.payload).payload)
+            : {},
+        },
+      }));
+    }
+
+    const modelsResult = await refreshDomain("models", () =>
+      client.call("models.list"),
+    );
+    if (modelsResult.ok) {
+      OpenClawStore.setState((prev) => ({
+        overview: {
+          ...prev.overview,
+          models: Array.isArray(modelsResult.payload)
+            ? asRecordArray(modelsResult.payload)
+            : asRecordArray(asRecord(modelsResult.payload).models),
+        },
+      }));
+    }
+
+    const channelsResult = await refreshDomain("channels", () =>
+      client.call("channels.status"),
+    );
+    if (channelsResult.ok) {
+      OpenClawStore.setState((prev) => ({
+        channels: {
+          ...prev.channels,
+          list: Array.isArray(channelsResult.payload)
+            ? (channelsResult.payload as JsonRecord[])
+            : (asRecord(channelsResult.payload).channels as JsonRecord[]) ?? [],
+        },
+      }));
+    }
+
+    const cronResult = await refreshDomain("cron", () => client.call("cron.list"));
+    if (cronResult.ok) {
+      OpenClawStore.setState((prev) => ({
+        cron: {
+          ...prev.cron,
+          jobs: Array.isArray(cronResult.payload)
+            ? (cronResult.payload as JsonRecord[])
+            : (asRecord(cronResult.payload).jobs as JsonRecord[]) ?? [],
+          runs: Array.isArray(asRecord(cronResult.payload).runs)
+            ? ((asRecord(cronResult.payload).runs as JsonRecord[]) ?? [])
+            : prev.cron.runs,
+        },
+      }));
+    }
+
+    const configResult = await refreshDomain("config", () =>
+      callWithFallbackRpc(client, [
+        { method: "config.get" },
+        { method: "config.patch" },
+      ]),
+    );
+    if (configResult.ok) {
+      OpenClawStore.setState((prev) => ({
+        config: {
+          ...prev.config,
+          value: asRecord(configResult.payload).payload
+            ? asRecord(asRecord(configResult.payload).payload)
+            : {},
+          baseHash:
+            (asRecord(asRecord(configResult.payload).payload).baseHash as string | undefined) ??
+            (asRecord(asRecord(configResult.payload).payload).hash as string | undefined) ??
+            prev.config.baseHash,
+        },
+      }));
+    }
+
+    const configSchemaResult = await refreshDomain("config.schema", () =>
+      client.call("config.schema"),
+    );
+    if (configSchemaResult.ok) {
+      OpenClawStore.setState((prev) => ({
+        config: {
+          ...prev.config,
+          schema: asRecord(configSchemaResult.payload).schema
+            ? (asRecord(configSchemaResult.payload).schema as Record<string, unknown>)
+            : asRecord(configSchemaResult.payload),
+        },
+      }));
+    }
+
+    const approvalPolicyResult = await refreshDomain("approvals.policy", () =>
+      client.call("exec.approvals.policy.get"),
+    );
+    if (approvalPolicyResult.ok) {
+      OpenClawStore.setState((prev) => ({
+        approvalPolicy: {
+          ...prev.approvalPolicy,
+          ...(asRecord(approvalPolicyResult.payload).policy ??
+            (approvalPolicyResult.payload as Record<string, unknown>)),
+        },
+      }));
+    }
+
+    const approvalAllowlistResult = await refreshDomain(
+      "approvals.allowlist",
+      () => client.call("exec.approvals.allowlist.get"),
+    );
+    if (approvalAllowlistResult.ok) {
+      const patterns = Array.isArray(
+        asRecord(approvalAllowlistResult.payload).patterns,
+      )
+        ? (asRecord(approvalAllowlistResult.payload).patterns as string[])
+        : Array.isArray(approvalAllowlistResult.payload)
+          ? (approvalAllowlistResult.payload as string[])
+          : [];
+      OpenClawStore.setState({
+        approvalAllowlist: patterns.map((pattern) => ({
+          id: crypto.randomUUID(),
+          pattern,
+        })),
+      });
+    }
+
+    // Enrich agents with session activity counts and token rollup
     OpenClawStore.setState((prev) => {
       const sessionCountByAgent = new Map<string, number>();
+      const tokensByAgent = new Map<string, number>();
       const recentActivityByAgent = new Map<string, Date>();
       for (const session of prev.sessions) {
         // Extract agent ID from session key (format: "agent:<agentId>:...")
@@ -666,6 +1073,10 @@ export function useOpenClawClient(): OpenClawActions {
         sessionCountByAgent.set(
           agentId,
           (sessionCountByAgent.get(agentId) ?? 0) + 1,
+        );
+        tokensByAgent.set(
+          agentId,
+          (tokensByAgent.get(agentId) ?? 0) + session.tokensUsed,
         );
         const existing = recentActivityByAgent.get(agentId);
         if (!existing || session.updatedAt > existing) {
@@ -676,6 +1087,7 @@ export function useOpenClawClient(): OpenClawActions {
       const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000);
       const agents = prev.agents.map((agent) => {
         const count = sessionCountByAgent.get(agent.id) ?? 0;
+        const tokens = tokensByAgent.get(agent.id) ?? 0;
         const lastActivity = recentActivityByAgent.get(agent.id);
         const nextStatus: typeof agent.status =
           lastActivity && lastActivity > fiveMinutesAgo
@@ -683,16 +1095,23 @@ export function useOpenClawClient(): OpenClawActions {
             : count > 0
               ? "IDLE"
               : agent.status;
-        return { ...agent, activeSessions: count, status: nextStatus };
+        return {
+          ...agent,
+          activeSessions: count,
+          totalTokens: tokens,
+          status: nextStatus,
+        };
       });
 
       return {
         agents,
         systemStatus: {
           ...prev.systemStatus,
-          tasksInQueue: prev.missions.filter((mission) => mission.status !== "DONE")
+          tasksInQueue: prev.missions.filter(
+            (mission) => mission.status !== "DONE",
+          ).length,
+          activeAgents: agents.filter((agent) => agent.status !== "OFFLINE")
             .length,
-          activeAgents: agents.filter((agent) => agent.status !== "OFFLINE").length,
           totalSessions: prev.sessions.length,
         },
       };
@@ -741,13 +1160,11 @@ export function useOpenClawClient(): OpenClawActions {
       client.disconnect();
     };
   }, [
-    settings.url,
-    settings.token,
-    settings.deviceToken,
-    settings.scopes,
-    settings.client.instanceId,
-    settings.client.version,
-    settings.client.mode,
+    settings,
+    updateConnectionInfo,
+    enqueueEvent,
+    refreshAll,
+    handleHello,
   ]);
 
   useEffect(() => {
@@ -907,6 +1324,66 @@ export function useOpenClawClient(): OpenClawActions {
     [toast],
   );
 
+  const abortChat = useCallback(
+    async (sessionKey: string) => {
+      const client = clientRef.current;
+      if (!client) return;
+      if (!guardAction("Abort chat", "chat.abort")) return;
+
+      appendAudit("chat.abort", "started", `session=${sessionKey}`);
+      try {
+        await client.call("chat.abort", { sessionKey });
+        appendAudit("chat.abort", "success", `session=${sessionKey}`);
+        toast({
+          title: "Chat aborted",
+          description: `Stopped active run for ${sessionKey}.`,
+        });
+      } catch (error) {
+        const details = classifyRpcError(error);
+        appendAudit("chat.abort", "failure", details.message);
+        toast({
+          title: "Abort failed",
+          description: `${details.message}. ${details.hint}`,
+          variant: "destructive",
+        });
+      }
+    },
+    [appendAudit, guardAction, toast],
+  );
+
+  const injectChat = useCallback(
+    async (sessionKey: string, role: "system" | "tool", content: string) => {
+      const client = clientRef.current;
+      if (!client) return;
+      if (!guardAction("Inject chat message", "chat.inject")) return;
+
+      const trimmed = content.trim();
+      if (!trimmed) return;
+
+      appendAudit("chat.inject", "started", `session=${sessionKey}`);
+      try {
+        await client.call("chat.inject", {
+          sessionKey,
+          message: { role, content: trimmed },
+        });
+        appendAudit("chat.inject", "success", `session=${sessionKey}`);
+        toast({
+          title: "Message injected",
+          description: `Injected ${role} message into ${sessionKey}.`,
+        });
+      } catch (error) {
+        const details = classifyRpcError(error);
+        appendAudit("chat.inject", "failure", details.message);
+        toast({
+          title: "Inject failed",
+          description: `${details.message}. ${details.hint}`,
+          variant: "destructive",
+        });
+      }
+    },
+    [appendAudit, guardAction, toast],
+  );
+
   const toggleSkill = useCallback(
     async (skillId: string) => {
       const client = clientRef.current;
@@ -956,7 +1433,9 @@ export function useOpenClawClient(): OpenClawActions {
           } catch (error) {
             const kind = extractErrorKind(error);
             const message =
-              error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+              error instanceof Error
+                ? error.message.toLowerCase()
+                : String(error).toLowerCase();
             const isParamValidationError =
               message.includes("invalid skills.update params") ||
               message.includes("must have required property") ||
@@ -975,7 +1454,11 @@ export function useOpenClawClient(): OpenClawActions {
         }
 
         if (usedLegacyToggle) {
-          await client.call("skills.toggle", { id: skillId }, { idempotencyKey });
+          await client.call(
+            "skills.toggle",
+            { id: skillId },
+            { idempotencyKey },
+          );
         }
       } catch (error) {
         OpenClawStore.setState({ skills: previousSkills });
@@ -990,6 +1473,69 @@ export function useOpenClawClient(): OpenClawActions {
     [toast],
   );
 
+  const installSkill = useCallback(
+    async (skillKey: string) => {
+      const client = clientRef.current;
+      if (!client) return;
+      if (!guardAction("Install skill", "skills.install")) return;
+      appendAudit("skills.install", "started", skillKey);
+      try {
+        await client.call("skills.install", {
+          skillKey,
+          idempotencyKey: crypto.randomUUID(),
+        });
+        appendAudit("skills.install", "success", skillKey);
+        toast({
+          title: "Skill install requested",
+          description: `Install started for ${skillKey}.`,
+        });
+        refreshAll();
+      } catch (error) {
+        const details = classifyRpcError(error);
+        appendAudit("skills.install", "failure", details.message);
+        toast({
+          title: "Install failed",
+          description: `${details.message}. ${details.hint}`,
+          variant: "destructive",
+        });
+      }
+    },
+    [appendAudit, guardAction, refreshAll, toast],
+  );
+
+  const updateSkillConfig = useCallback(
+    async (skillKey: string, config: Record<string, unknown>) => {
+      const client = clientRef.current;
+      if (!client) return;
+      if (!guardAction("Update skill config", "skills.update")) return;
+      appendAudit("skills.update", "started", skillKey);
+
+      try {
+        await callWithFallbackRpc(client, [
+          {
+            method: "skills.update",
+            params: { skillKey, config },
+          },
+          {
+            method: "skills.update",
+            params: { skillKey, patch: config },
+          },
+        ]);
+        appendAudit("skills.update", "success", skillKey);
+        refreshAll();
+      } catch (error) {
+        const details = classifyRpcError(error);
+        appendAudit("skills.update", "failure", details.message);
+        toast({
+          title: "Skill config update failed",
+          description: `${details.message}. ${details.hint}`,
+          variant: "destructive",
+        });
+      }
+    },
+    [appendAudit, guardAction, refreshAll, toast],
+  );
+
   const setSelectedSession = useCallback((sessionKey: string) => {
     OpenClawStore.setState({ selectedSessionKey: sessionKey });
     const client = clientRef.current;
@@ -998,15 +1544,509 @@ export function useOpenClawClient(): OpenClawActions {
     client
       .call("chat.history", { sessionKey })
       .then((history) => {
+        const historyPayload = asRecord(history);
         const messages = Array.isArray(history)
-          ? (history as any[]).map((item) => mapChatMessage(item))
-          : ((history as any)?.messages ?? []).map((item: any) =>
+          ? asRecordArray(history).map((item) => mapChatMessage(item))
+          : asRecordArray(historyPayload.messages).map((item) =>
               mapChatMessage(item),
             );
         setChatForSession(sessionKey, messages);
       })
-      .catch(() => undefined);
+      .catch((err) => console.warn("chat.history failed:", err));
   }, []);
+
+  const patchSession = useCallback(
+    async (sessionKey: string, patch: Record<string, unknown>) => {
+      const client = clientRef.current;
+      if (!client) return;
+      if (!guardAction("Patch session", "sessions.patch")) return;
+
+      appendAudit("sessions.patch", "started", sessionKey);
+      try {
+        await client.call("sessions.patch", { sessionKey, patch });
+        appendAudit("sessions.patch", "success", sessionKey);
+        OpenClawStore.setState((prev) => ({
+          sessions: prev.sessions.map((session) =>
+            session.sessionKey === sessionKey
+              ? {
+                  ...session,
+                  metadata: {
+                    ...(session.metadata ?? {}),
+                    ...patch,
+                  },
+                }
+              : session,
+          ),
+        }));
+      } catch (error) {
+        const details = classifyRpcError(error);
+        appendAudit("sessions.patch", "failure", details.message);
+        toast({
+          title: "Session patch failed",
+          description: `${details.message}. ${details.hint}`,
+          variant: "destructive",
+        });
+      }
+    },
+    [appendAudit, guardAction, toast],
+  );
+
+  const deleteSession = useCallback(
+    async (sessionKey: string, confirmToken: string) => {
+      const client = clientRef.current;
+      if (!client) return;
+      if (
+        !guardAction("Delete session", "sessions.delete", {
+          requiredConfirmText: "DELETE SESSION",
+          providedConfirmText: confirmToken,
+        })
+      ) {
+        return;
+      }
+
+      appendAudit("sessions.delete", "started", sessionKey);
+      try {
+        await callWithFallbackRpc(client, [
+          { method: "sessions.delete", params: { sessionKey } },
+          { method: "sessions.patch", params: { sessionKey, patch: { closed: true } } },
+        ]);
+        appendAudit("sessions.delete", "success", sessionKey);
+        OpenClawStore.setState((prev) => ({
+          sessions: prev.sessions.filter((session) => session.sessionKey !== sessionKey),
+          chatBySession: Object.fromEntries(
+            Object.entries(prev.chatBySession).filter(([key]) => key !== sessionKey),
+          ),
+        }));
+      } catch (error) {
+        const details = classifyRpcError(error);
+        appendAudit("sessions.delete", "failure", details.message);
+        toast({
+          title: "Delete session failed",
+          description: `${details.message}. ${details.hint}`,
+          variant: "destructive",
+        });
+      }
+    },
+    [appendAudit, guardAction, toast],
+  );
+
+  const refreshPresence = useCallback(async () => {
+    const client = clientRef.current;
+    if (!client) return;
+    if (!guardAction("Refresh presence", "system-presence")) return;
+    const result = await callWithFallbackRpc(client, [
+      { method: "system-presence" },
+      { method: "status" },
+    ]).catch((error) => ({ error }));
+
+    if ("error" in result) {
+      const details = classifyRpcError(result.error);
+      toast({
+        title: "Presence refresh failed",
+        description: `${details.message}. ${details.hint}`,
+        variant: "destructive",
+      });
+      return;
+    }
+
+    const payload = asRecord(result.payload);
+    const presence = Array.isArray(payload?.agents)
+      ? payload.agents
+      : Array.isArray(payload?.presence)
+        ? payload.presence
+        : [];
+    OpenClawStore.setState((prev) => ({
+      overview: {
+        ...prev.overview,
+        presence,
+      },
+    }));
+  }, [guardAction, toast]);
+
+  const listCron = useCallback(async () => {
+    const client = clientRef.current;
+    if (!client) return;
+    if (!guardAction("List cron jobs", "cron.list")) return;
+    const outcome = await callWithFallbackRpc(client, [{ method: "cron.list" }]).catch((error) => ({ error }));
+    if ("error" in outcome) {
+      const details = classifyRpcError(outcome.error);
+      toast({
+        title: "Cron refresh failed",
+        description: `${details.message}. ${details.hint}`,
+        variant: "destructive",
+      });
+      return;
+    }
+    const payload = asRecord(outcome.payload);
+    const jobs = Array.isArray(payload) ? payload : payload?.jobs ?? [];
+    const runs = Array.isArray(payload?.runs) ? payload.runs : [];
+    OpenClawStore.setState((prev) => ({
+      cron: {
+        ...prev.cron,
+        jobs,
+        runs,
+      },
+    }));
+  }, [guardAction, toast]);
+
+  const createCronJob = useCallback(
+    async (job: Record<string, unknown>) => {
+      const client = clientRef.current;
+      if (!client) return;
+      if (!guardAction("Create cron job", "cron.create")) return;
+      appendAudit("cron.create", "started", JSON.stringify(job));
+      try {
+        await client.call("cron.create", job, {
+          idempotencyKey: crypto.randomUUID(),
+        });
+        appendAudit("cron.create", "success");
+        listCron();
+      } catch (error) {
+        const details = classifyRpcError(error);
+        appendAudit("cron.create", "failure", details.message);
+        toast({
+          title: "Cron create failed",
+          description: `${details.message}. ${details.hint}`,
+          variant: "destructive",
+        });
+      }
+    },
+    [appendAudit, guardAction, listCron, toast],
+  );
+
+  const runCronJob = useCallback(
+    async (jobId: string) => {
+      const client = clientRef.current;
+      if (!client) return;
+      if (!guardAction("Run cron job", "cron.run")) return;
+      appendAudit("cron.run", "started", jobId);
+      try {
+        await client.call("cron.run", { id: jobId });
+        appendAudit("cron.run", "success", jobId);
+        listCron();
+      } catch (error) {
+        const details = classifyRpcError(error);
+        appendAudit("cron.run", "failure", details.message);
+        toast({
+          title: "Cron run failed",
+          description: `${details.message}. ${details.hint}`,
+          variant: "destructive",
+        });
+      }
+    },
+    [appendAudit, guardAction, listCron, toast],
+  );
+
+  const toggleCronJob = useCallback(
+    async (jobId: string, enabled: boolean) => {
+      const client = clientRef.current;
+      if (!client) return;
+      if (!guardAction("Toggle cron job", "cron.toggle")) return;
+      try {
+        await client.call("cron.toggle", { id: jobId, enabled });
+        listCron();
+      } catch (error) {
+        const details = classifyRpcError(error);
+        toast({
+          title: "Cron toggle failed",
+          description: `${details.message}. ${details.hint}`,
+          variant: "destructive",
+        });
+      }
+    },
+    [guardAction, listCron, toast],
+  );
+
+  const runWebLoginAction = useCallback(
+    async (action: "start" | "status" | "abort", channelId: string) => {
+      const client = clientRef.current;
+      if (!client) return;
+      const method =
+        action === "start"
+          ? "web.login.start"
+          : action === "status"
+            ? "web.login.status"
+            : "web.login.abort";
+      if (!guardAction(`Web login ${action}`, method)) return;
+
+      const outcome = await client.call(method, { channelId }).catch((error) => ({ error }));
+      const maybeFailure = outcome as { error?: unknown };
+      if (maybeFailure.error) {
+        const details = classifyRpcError(maybeFailure.error);
+        toast({
+          title: "Web login action failed",
+          description: `${details.message}. ${details.hint}`,
+          variant: "destructive",
+        });
+        return;
+      }
+
+      OpenClawStore.setState((prev) => ({
+        channels: {
+          ...prev.channels,
+          loginState: outcome as Record<string, unknown>,
+        },
+      }));
+    },
+    [guardAction, toast],
+  );
+
+  const fetchConfig = useCallback(async () => {
+    const client = clientRef.current;
+    if (!client) return;
+    if (!guardAction("Fetch config", "config.get")) return;
+    try {
+      const [config, schema] = await Promise.all([
+        client.call("config.get"),
+        client.call("config.schema").catch(() => null),
+      ]);
+      OpenClawStore.setState((prev) => ({
+        config: {
+          ...prev.config,
+          value: (config as Record<string, unknown>) ?? {},
+          schema: (schema as Record<string, unknown>) ?? prev.config.schema,
+          baseHash:
+            (asRecord(config).baseHash as string | undefined) ??
+            (asRecord(config).hash as string | undefined) ??
+            prev.config.baseHash,
+        },
+      }));
+    } catch (error) {
+      const details = classifyRpcError(error);
+      toast({
+        title: "Fetch config failed",
+        description: `${details.message}. ${details.hint}`,
+        variant: "destructive",
+      });
+    }
+  }, [guardAction, toast]);
+
+  const setConfig = useCallback(
+    async (nextConfig: Record<string, unknown>) => {
+      const client = clientRef.current;
+      if (!client) return;
+      if (!guardAction("Set config", "config.set")) return;
+      try {
+        await callWithFallbackRpc(client, [
+          { method: "config.set", params: { value: nextConfig } },
+          { method: "config.patch", params: nextConfig },
+        ]);
+        OpenClawStore.setState((prev) => ({
+          config: {
+            ...prev.config,
+            value: nextConfig,
+          },
+        }));
+      } catch (error) {
+        const details = classifyRpcError(error);
+        toast({
+          title: "Set config failed",
+          description: `${details.message}. ${details.hint}`,
+          variant: "destructive",
+        });
+      }
+    },
+    [guardAction, toast],
+  );
+
+  const applyConfig = useCallback(
+    async (confirmText: string) => {
+      const client = clientRef.current;
+      if (!client) return;
+      if (
+        !guardAction("Apply config", "config.apply", {
+          requiredConfirmText: "APPLY CONFIG",
+          providedConfirmText: confirmText,
+        })
+      ) {
+        return;
+      }
+      appendAudit("config.apply", "started");
+      try {
+        const baseHash = OpenClawStore.getState().config.baseHash;
+        await client.call("config.apply", {
+          baseHash,
+          requestedAt: new Date().toISOString(),
+        });
+        appendAudit("config.apply", "success");
+        OpenClawStore.setState((prev) => ({
+          config: {
+            ...prev.config,
+            lastAppliedAt: new Date().toISOString(),
+          },
+        }));
+      } catch (error) {
+        const details = classifyRpcError(error);
+        appendAudit("config.apply", "failure", details.message);
+        toast({
+          title: "Apply config failed",
+          description: `${details.message}. ${details.hint}`,
+          variant: "destructive",
+        });
+      }
+    },
+    [appendAudit, guardAction, toast],
+  );
+
+  const tailLogs = useCallback(
+    async (enabled: boolean) => {
+      const client = clientRef.current;
+      if (!client) return;
+      if (enabled && !guardAction("Tail logs", "logs.tail")) return;
+
+      try {
+        if (enabled) {
+          await client.call("logs.tail", {
+            follow: true,
+            levels: OpenClawStore.getState().logs.filter.levels,
+          });
+          logsStreamingRef.current = true;
+          OpenClawStore.setState((prev) => ({
+            logs: { ...prev.logs, streaming: true },
+          }));
+        } else {
+          await client.call("logs.stop", {}).catch(() => undefined);
+          logsStreamingRef.current = false;
+          OpenClawStore.setState((prev) => ({
+            logs: { ...prev.logs, streaming: false },
+          }));
+        }
+      } catch (error) {
+        const details = classifyRpcError(error);
+        toast({
+          title: "Logs tail action failed",
+          description: `${details.message}. ${details.hint}`,
+          variant: "destructive",
+        });
+      }
+    },
+    [guardAction, toast],
+  );
+
+  const runUpdate = useCallback(
+    async (mode: "package" | "git", confirmText: string) => {
+      const client = clientRef.current;
+      if (!client) return;
+      if (
+        !guardAction("Run update", "update.run", {
+          requiredConfirmText: "RUN UPDATE",
+          providedConfirmText: confirmText,
+        })
+      ) {
+        return;
+      }
+      appendAudit("update.run", "started", mode);
+      try {
+        const result = await client.call("update.run", { mode });
+        const report = {
+          id: crypto.randomUUID(),
+          mode,
+          status: "running" as const,
+          startedAt: new Date().toISOString(),
+          output: JSON.stringify(result),
+        };
+        OpenClawStore.setState((prev) => ({
+          update: {
+            latest: report,
+            history: [report, ...prev.update.history].slice(0, 50),
+          },
+        }));
+        appendAudit("update.run", "success", mode);
+      } catch (error) {
+        const details = classifyRpcError(error);
+        appendAudit("update.run", "failure", details.message);
+        toast({
+          title: "Update failed",
+          description: `${details.message}. ${details.hint}`,
+          variant: "destructive",
+        });
+      }
+    },
+    [appendAudit, guardAction, toast],
+  );
+
+  const callDebugRpc = useCallback(
+    async (method: string, params?: Record<string, unknown>) => {
+      const client = clientRef.current;
+      if (!client) return null;
+      appendAudit("rpc.call", "started", method);
+      try {
+        const payload = await client.call(method, params);
+        appendAudit("rpc.call", "success", method);
+        OpenClawStore.setState((prev) => ({
+          debug: {
+            ...prev.debug,
+            rpcHistory: [
+              {
+                id: crypto.randomUUID(),
+                method,
+                params,
+                payload,
+                ts: new Date().toISOString(),
+              },
+              ...prev.debug.rpcHistory,
+            ].slice(0, 200),
+          },
+        }));
+        return payload;
+      } catch (error) {
+        const details = classifyRpcError(error);
+        appendAudit("rpc.call", "failure", details.message);
+        throw error;
+      }
+    },
+    [appendAudit],
+  );
+
+  const setApprovalPolicy = useCallback(
+    async (mode: "ask" | "allowlist" | "auto") => {
+      const client = clientRef.current;
+      if (!client) return;
+      if (!guardAction("Set approvals policy", "exec.approvals.policy.set"))
+        return;
+      try {
+        await client.call("exec.approvals.policy.set", { mode });
+        OpenClawStore.setState({ approvalPolicy: { mode } });
+      } catch (error) {
+        const details = classifyRpcError(error);
+        toast({
+          title: "Policy update failed",
+          description: `${details.message}. ${details.hint}`,
+          variant: "destructive",
+        });
+      }
+    },
+    [guardAction, toast],
+  );
+
+  const setApprovalAllowlist = useCallback(
+    async (patterns: string[]) => {
+      const client = clientRef.current;
+      if (!client) return;
+      if (
+        !guardAction("Set approval allowlist", "exec.approvals.allowlist.set")
+      ) {
+        return;
+      }
+      try {
+        await client.call("exec.approvals.allowlist.set", { patterns });
+        OpenClawStore.setState({
+          approvalAllowlist: patterns.map((pattern) => ({
+            id: crypto.randomUUID(),
+            pattern,
+          })),
+        });
+      } catch (error) {
+        const details = classifyRpcError(error);
+        toast({
+          title: "Allowlist update failed",
+          description: `${details.message}. ${details.hint}`,
+          variant: "destructive",
+        });
+      }
+    },
+    [guardAction, toast],
+  );
 
   const updateMissionStatus = useCallback(
     (missionId: string, status: TaskStatus) => {
@@ -1106,8 +2146,28 @@ export function useOpenClawClient(): OpenClawActions {
     () => ({
       refreshAll,
       sendMission,
+      abortChat,
+      injectChat,
       toggleSkill,
+      installSkill,
+      updateSkillConfig,
       setSelectedSession,
+      patchSession,
+      deleteSession,
+      refreshPresence,
+      listCron,
+      createCronJob,
+      runCronJob,
+      toggleCronJob,
+      runWebLoginAction,
+      fetchConfig,
+      setConfig,
+      applyConfig,
+      tailLogs,
+      runUpdate,
+      callDebugRpc,
+      setApprovalPolicy,
+      setApprovalAllowlist,
       updateMissionStatus,
       reorderMissions,
       deleteMission,
@@ -1117,8 +2177,28 @@ export function useOpenClawClient(): OpenClawActions {
     [
       refreshAll,
       sendMission,
+      abortChat,
+      injectChat,
       toggleSkill,
+      installSkill,
+      updateSkillConfig,
       setSelectedSession,
+      patchSession,
+      deleteSession,
+      refreshPresence,
+      listCron,
+      createCronJob,
+      runCronJob,
+      toggleCronJob,
+      runWebLoginAction,
+      fetchConfig,
+      setConfig,
+      applyConfig,
+      tailLogs,
+      runUpdate,
+      callDebugRpc,
+      setApprovalPolicy,
+      setApprovalAllowlist,
       updateMissionStatus,
       reorderMissions,
       deleteMission,

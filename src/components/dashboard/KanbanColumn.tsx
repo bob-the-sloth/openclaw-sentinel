@@ -104,6 +104,7 @@ export function KanbanColumn({
               key={task.id}
               task={task}
               agent={getAgent(task.assignedAgentId)}
+              agents={agents}
               onDelete={onDeleteTask}
               isHighlighted={task.id === highlightTaskId}
               onHighlightComplete={

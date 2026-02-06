@@ -40,7 +40,9 @@ test.describe("Smoke tests", () => {
     await installMockGateway(page);
     await page.goto("/");
 
-    // Mission Queue tab should be active by default
+    // Open Missions tab
+    await page.getByTestId("tab-missions").click();
+
     // Use heading role for column headers to avoid ambiguity
     await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Assigned" })).toBeVisible();

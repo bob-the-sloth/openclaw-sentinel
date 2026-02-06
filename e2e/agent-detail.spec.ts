@@ -24,8 +24,6 @@ test.describe("Agent Detail Page", () => {
 
     // All tabs should be visible
     await expect(page.getByRole("tab", { name: "Overview" })).toBeVisible();
-    await expect(page.getByRole("tab", { name: "Soul" })).toBeVisible();
-    await expect(page.getByRole("tab", { name: "Memory" })).toBeVisible();
     await expect(page.getByRole("tab", { name: "Sessions" })).toBeVisible();
   });
 
@@ -35,20 +33,6 @@ test.describe("Agent Detail Page", () => {
 
     // Overview tab active by default
     await expect(page.getByRole("tab", { name: "Overview" })).toHaveAttribute(
-      "data-state",
-      "active",
-    );
-
-    // Click Soul tab
-    await page.getByRole("tab", { name: "Soul" }).click();
-    await expect(page.getByRole("tab", { name: "Soul" })).toHaveAttribute(
-      "data-state",
-      "active",
-    );
-
-    // Click Memory tab
-    await page.getByRole("tab", { name: "Memory" }).click();
-    await expect(page.getByRole("tab", { name: "Memory" })).toHaveAttribute(
       "data-state",
       "active",
     );

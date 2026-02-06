@@ -15,6 +15,11 @@ import { useEffect, useRef } from "react";
 interface SkillsPanelProps {
   skills: Skill[];
   onToggleSkill: (skillId: string) => void;
+  onInstallSkill?: (skillKey: string) => void;
+  onUpdateSkillConfig?: (
+    skillKey: string,
+    config: Record<string, unknown>,
+  ) => void;
   initialCategory?: SkillCategory | null;
   onCategoryApplied?: () => void;
 }
@@ -42,6 +47,8 @@ const categoryColors: Record<SkillCategory, string> = {
 export function SkillsPanel({
   skills,
   onToggleSkill,
+  onInstallSkill,
+  onUpdateSkillConfig,
   initialCategory,
   onCategoryApplied,
 }: SkillsPanelProps) {
@@ -141,6 +148,8 @@ export function SkillsPanel({
                 <SkillCard
                   skill={skill}
                   onToggle={() => onToggleSkill(skill.id)}
+                  onInstall={onInstallSkill}
+                  onUpdateSkillConfig={onUpdateSkillConfig}
                 />
               </StaggerItem>
             ))}
@@ -165,10 +174,21 @@ export function SkillsPanel({
 interface SkillCardProps {
   skill: Skill;
   onToggle: () => void;
+  onInstall?: (skillKey: string) => void;
+  onUpdateSkillConfig?: (
+    skillKey: string,
+    config: Record<string, unknown>,
+  ) => void;
 }
 
-function SkillCard({ skill, onToggle }: SkillCardProps) {
+function SkillCard({
+  skill,
+  onToggle,
+  onInstall,
+  onUpdateSkillConfig,
+}: SkillCardProps) {
   const [expanded, setExpanded] = useState(false);
+  const [configDraft, setConfigDraft] = useState("{}");
   const allRequirementsMet = skill.requirements.every((r) => r.installed);
 
   return (
@@ -263,6 +283,43 @@ function SkillCard({ skill, onToggle }: SkillCardProps) {
                   </div>
                 ))}
               </div>
+
+              <div className="flex items-center gap-2 mt-3">
+                {onInstall && (
+                  <button
+                    className="text-xs px-2 py-1 rounded bg-secondary hover:bg-secondary/80"
+                    onClick={() => onInstall(skill.skillKey ?? skill.id)}
+                  >
+                    Install/Reinstall
+                  </button>
+                )}
+              </div>
+
+              {onUpdateSkillConfig && (
+                <div className="mt-2">
+                  <Input
+                    value={configDraft}
+                    onChange={(event) => setConfigDraft(event.target.value)}
+                    className="h-8 text-xs font-mono"
+                    placeholder='{"apiKey":"..."}'
+                  />
+                  <button
+                    className="text-xs mt-2 px-2 py-1 rounded bg-secondary hover:bg-secondary/80"
+                    onClick={() => {
+                      try {
+                        onUpdateSkillConfig(
+                          skill.skillKey ?? skill.id,
+                          JSON.parse(configDraft),
+                        );
+                      } catch {
+                        // Keep input permissive; backend validates.
+                      }
+                    }}
+                  >
+                    Save Config
+                  </button>
+                </div>
+              )}
             </div>
           </motion.div>
         )}

@@ -7,12 +7,20 @@ import type { Task, Agent } from '@/types/openclaw';
 interface SortableTaskCardProps {
   task: Task;
   agent?: Agent;
+  agents?: Agent[];
   onDelete?: (taskId: string) => void;
   isHighlighted?: boolean;
   onHighlightComplete?: () => void;
 }
 
-export function SortableTaskCard({ task, agent, onDelete, isHighlighted, onHighlightComplete }: SortableTaskCardProps) {
+export function SortableTaskCard({
+  task,
+  agent,
+  agents,
+  onDelete,
+  isHighlighted,
+  onHighlightComplete,
+}: SortableTaskCardProps) {
   const cardRef = useRef<HTMLDivElement>(null);
   const {
     attributes,
@@ -54,7 +62,14 @@ export function SortableTaskCard({ task, agent, onDelete, isHighlighted, onHighl
       {...attributes}
       {...listeners}
     >
-      <TaskCard task={task} agent={agent} isDragging={isDragging} isHighlighted={isHighlighted} onDelete={onDelete} />
+      <TaskCard
+        task={task}
+        agent={agent}
+        agents={agents}
+        isDragging={isDragging}
+        isHighlighted={isHighlighted}
+        onDelete={onDelete}
+      />
     </div>
   );
 }

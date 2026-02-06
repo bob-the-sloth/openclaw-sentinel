@@ -74,10 +74,16 @@ describe('OpenClawClient', () => {
     }));
 
     // Add WebSocket constants
-    (global.WebSocket as any).OPEN = MockWebSocket.OPEN;
-    (global.WebSocket as any).CONNECTING = MockWebSocket.CONNECTING;
-    (global.WebSocket as any).CLOSING = MockWebSocket.CLOSING;
-    (global.WebSocket as any).CLOSED = MockWebSocket.CLOSED;
+    const webSocketWithStatics = global.WebSocket as unknown as {
+      OPEN: number;
+      CONNECTING: number;
+      CLOSING: number;
+      CLOSED: number;
+    };
+    webSocketWithStatics.OPEN = MockWebSocket.OPEN;
+    webSocketWithStatics.CONNECTING = MockWebSocket.CONNECTING;
+    webSocketWithStatics.CLOSING = MockWebSocket.CLOSING;
+    webSocketWithStatics.CLOSED = MockWebSocket.CLOSED;
 
     // Mock crypto.randomUUID
     vi.stubGlobal('crypto', {

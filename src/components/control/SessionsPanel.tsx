@@ -1,5 +1,14 @@
 import { motion } from "framer-motion";
-import { Clock, Layers, Terminal, Globe, Laptop, Plug } from "lucide-react";
+import {
+  Clock,
+  Layers,
+  Terminal,
+  Globe,
+  Laptop,
+  Plug,
+  Trash2,
+  SlidersHorizontal,
+} from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import {
   Tooltip,
@@ -10,11 +19,26 @@ import {
 import { VirtualList } from "@/components/ui/virtual-list";
 import { cn } from "@/lib/utils";
 import type { Session, SessionOrigin, SessionStatus } from "@/types/openclaw";
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 
 interface SessionsPanelProps {
   sessions: Session[];
   selectedSessionKey?: string;
   onSelectSession: (sessionKey: string) => void;
+  onPatchSession?: (
+    sessionKey: string,
+    patch: Record<string, unknown>,
+  ) => Promise<void>;
+  onDeleteSession?: (sessionKey: string, confirmToken: string) => Promise<void>;
 }
 
 const statusBadgeConfig: Record<
@@ -43,6 +67,8 @@ export function SessionsPanel({
   sessions,
   selectedSessionKey,
   onSelectSession,
+  onPatchSession,
+  onDeleteSession,
 }: SessionsPanelProps) {
   return (
     <motion.div
@@ -81,6 +107,8 @@ export function SessionsPanel({
                 session={session}
                 isSelected={session.sessionKey === selectedSessionKey}
                 onSelect={() => onSelectSession(session.sessionKey)}
+                onPatchSession={onPatchSession}
+                onDeleteSession={onDeleteSession}
               />
             )}
           />
@@ -94,16 +122,33 @@ interface SessionRowProps {
   session: Session;
   isSelected: boolean;
   onSelect: () => void;
+  onPatchSession?: (
+    sessionKey: string,
+    patch: Record<string, unknown>,
+  ) => Promise<void>;
+  onDeleteSession?: (sessionKey: string, confirmToken: string) => Promise<void>;
 }
 
-function SessionRow({ session, isSelected, onSelect }: SessionRowProps) {
+function SessionRow({
+  session,
+  isSelected,
+  onSelect,
+  onPatchSession,
+  onDeleteSession,
+}: SessionRowProps) {
   const statusCfg = statusBadgeConfig[session.status];
-  const originCfg = originConfig[session.origin];
+  const originCfg = originConfig[session.origin ?? "cli"];
   const OriginIcon = originCfg.icon;
+  const [confirmText, setConfirmText] = useState("");
 
   return (
-    <button
+    <div
       onClick={onSelect}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" || event.key === " ") onSelect();
+      }}
+      role="button"
+      tabIndex={0}
       className={cn(
         "w-full px-4 py-3 text-left border-b border-border/50 hover:bg-secondary/40 transition-colors",
         isSelected && "bg-secondary/60",
@@ -135,7 +180,59 @@ function SessionRow({ session, isSelected, onSelect }: SessionRowProps) {
           <Clock className="h-3 w-3" />
           <span>{session.transcript?.length ?? 0} msgs</span>
         </div>
+        {onPatchSession && (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-6 px-2 text-[11px]"
+            onClick={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              onPatchSession(session.sessionKey, { thinking: true });
+            }}
+          >
+            <SlidersHorizontal className="h-3 w-3 mr-1" />
+            Patch
+          </Button>
+        )}
+        {onDeleteSession && (
+          <Dialog>
+            <DialogTrigger asChild>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-6 px-2 text-[11px] text-destructive"
+                onClick={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                }}
+              >
+                <Trash2 className="h-3 w-3 mr-1" />
+                Delete
+              </Button>
+            </DialogTrigger>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Delete session {session.sessionKey}</DialogTitle>
+              </DialogHeader>
+              <p className="text-sm text-muted-foreground">
+                Type <code>DELETE SESSION</code> to confirm.
+              </p>
+              <Input
+                value={confirmText}
+                onChange={(event) => setConfirmText(event.target.value)}
+                placeholder="DELETE SESSION"
+              />
+              <Button
+                variant="destructive"
+                onClick={() => onDeleteSession(session.sessionKey, confirmText)}
+              >
+                Confirm Delete
+              </Button>
+            </DialogContent>
+          </Dialog>
+        )}
       </div>
-    </button>
+    </div>
   );
 }

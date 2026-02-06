@@ -28,6 +28,7 @@ import { useSearchParams } from "react-router-dom";
 import { formatDistanceToNow } from "date-fns";
 import { cn } from "@/lib/utils";
 import { useBreakpoint } from "@/hooks/useBreakpoint";
+import { useOpenClawStore } from "@/openclaw/store";
 
 interface MetricsHeaderProps {
   systemStatus: SystemStatus;
@@ -43,6 +44,7 @@ export function MetricsHeader({
   const [currentTime, setCurrentTime] = useState(new Date());
   const [, setSearchParams] = useSearchParams();
   const breakpoint = useBreakpoint();
+  const approvalsCount = useOpenClawStore((state) => state.approvals.length);
 
   useEffect(() => {
     const timer = setInterval(() => setCurrentTime(new Date()), 1000);
@@ -154,7 +156,7 @@ export function MetricsHeader({
                 />
                 <MetricPill
                   icon={<ShieldCheck className="h-3.5 w-3.5" />}
-                  value={0}
+                  value={approvalsCount}
                   label="Approvals"
                   color="text-destructive"
                   onClick={() => navigateToTab("approvals")}

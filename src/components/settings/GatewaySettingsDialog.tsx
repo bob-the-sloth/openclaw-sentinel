@@ -441,7 +441,6 @@ export function GatewaySettingsDialog() {
     formData.url,
     formData.token,
     formData.password,
-    formData.deviceToken,
     formData.scopes,
     validateField,
     toast,
