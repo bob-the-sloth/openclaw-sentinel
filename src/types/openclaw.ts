@@ -49,6 +49,10 @@ export interface Skill {
   name: string;
   description: string;
   enabled: boolean;
+  disabled?: boolean;
+  eligible?: boolean;
+  source?: string;
+  skillKey?: string;
   category: SkillCategory;
   requirements: SkillRequirement[];
   icon: string;
@@ -210,4 +214,5 @@ export interface ExecApproval {
   requestedAt?: Date;
   request?: string;
   details?: unknown;
+  source?: "list" | "event" | "unsupported";
 }

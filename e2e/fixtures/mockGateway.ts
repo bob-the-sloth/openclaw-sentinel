@@ -15,6 +15,11 @@ export interface MockGatewayState {
   health?: any;
 }
 
+export interface MockGatewayOptions {
+  initialState?: Partial<MockGatewayState>;
+  supportedMethods?: string[];
+}
+
 const DEFAULT_STATE: MockGatewayState = {
   agents: [
     {
@@ -112,11 +117,30 @@ const DEFAULT_STATE: MockGatewayState = {
   },
 };
 
-export async function installMockGateway(
-  page: Page,
-  options: { initialState?: Partial<MockGatewayState> } = {},
-) {
+const DEFAULT_SUPPORTED_METHODS = [
+  "connect",
+  "health",
+  "system-presence",
+  "agents.list",
+  "sessions.list",
+  "skills.status",
+  "skills.list",
+  "skills.update",
+  "skills.toggle",
+  "node.list",
+  "exec.approvals.get",
+  "exec.approvals.list",
+  "exec.approval.resolve",
+  "chat.history",
+  "chat.send",
+  "agent",
+];
+
+export async function installMockGateway(page: Page, options: MockGatewayOptions = {}) {
   const state = { ...DEFAULT_STATE, ...options.initialState };
+  const supportedMethods = new Set(
+    options.supportedMethods ?? DEFAULT_SUPPORTED_METHODS,
+  );
 
   await page.routeWebSocket("ws://127.0.0.1:18789", (ws) => {
     ws.onMessage((message) => {
@@ -124,7 +148,7 @@ export async function installMockGateway(
         const frame = JSON.parse(message);
 
         if (frame.type === "req") {
-          handleRequest(ws, frame, state);
+          handleRequest(ws, frame, state, supportedMethods);
         }
       } catch (error) {
         console.error("[MockGateway] Failed to parse message:", error);
@@ -133,8 +157,28 @@ export async function installMockGateway(
   });
 }
 
-function handleRequest(ws: any, frame: any, state: MockGatewayState) {
+function handleRequest(
+  ws: any,
+  frame: any,
+  state: MockGatewayState,
+  supportedMethods: Set<string>,
+) {
   const { id, method, params } = frame;
+
+  if (!supportedMethods.has(method)) {
+    ws.send(
+      JSON.stringify({
+        type: "res",
+        id,
+        ok: false,
+        error: {
+          code: "METHOD_NOT_FOUND",
+          message: `Method ${method} not implemented in mock`,
+        },
+      }),
+    );
+    return;
+  }
 
   switch (method) {
     case "connect":
@@ -224,7 +268,7 @@ function handleRequest(ws: any, frame: any, state: MockGatewayState) {
       );
       break;
 
-    case "sessions.list":
+    case "sessions.list": {
       // Combine sessions with missions for proper mapping
       const sessionsWithMissions = [
         ...(state.sessions || []),
@@ -255,6 +299,68 @@ function handleRequest(ws: any, frame: any, state: MockGatewayState) {
         }),
       );
       break;
+    }
+
+    case "skills.status":
+      ws.send(
+        JSON.stringify({
+          type: "res",
+          id,
+          ok: true,
+          payload: {
+            skills: (state.skills ?? []).map((skill) => {
+              const bins: string[] = [];
+              const env: string[] = [];
+              const config: string[] = [];
+              const missingBins: string[] = [];
+              const missingEnv: string[] = [];
+              const missingConfig: string[] = [];
+
+              (skill.requirements ?? []).forEach((req: any) => {
+                if (req.type === "binary") {
+                  bins.push(req.name);
+                  if (!req.installed) missingBins.push(req.name);
+                } else if (req.type === "api_key") {
+                  env.push(req.name);
+                  if (!req.installed) missingEnv.push(req.name);
+                } else {
+                  config.push(req.name);
+                  if (!req.installed) missingConfig.push(req.name);
+                }
+              });
+
+              return {
+                skillKey: skill.id,
+                name: skill.name,
+                description: skill.description,
+                category: skill.category,
+                disabled: !skill.enabled,
+                eligible: (skill.requirements ?? []).every(
+                  (req: any) => req.installed,
+                ),
+                emoji: skill.icon,
+                source: "mock",
+                requirements: {
+                  bins,
+                  anyBins: [],
+                  env,
+                  config,
+                  os: [],
+                },
+                missing: {
+                  bins: missingBins,
+                  anyBins: [],
+                  env: missingEnv,
+                  config: missingConfig,
+                  os: [],
+                },
+                configChecks: [],
+              };
+            }),
+          },
+        }),
+      );
+      break;
 
     case "skills.list":
       ws.send(
@@ -269,7 +375,43 @@ function handleRequest(ws: any, frame: any, state: MockGatewayState) {
       );
       break;
 
-    case "skills.toggle":
+    case "skills.update": {
+      const skillKey = params?.skillKey;
+      if (skillKey && state.skills) {
+        const skill = state.skills.find((s) => s.id === skillKey);
+        if (skill) {
+          const patch = Array.isArray(params?.patch) ? params.patch : [];
+          const patchDisabled = patch.find((entry: any) => entry?.path === "/disabled")
+            ?.value;
+          const configDisabled =
+            typeof params?.config?.disabled === "boolean"
+              ? params.config.disabled
+              : undefined;
+          const directDisabled =
+            typeof params?.disabled === "boolean" ? params.disabled : undefined;
+          const nextDisabled =
+            typeof patchDisabled === "boolean"
+              ? patchDisabled
+              : typeof configDisabled === "boolean"
+                ? configDisabled
+                : directDisabled;
+          if (typeof nextDisabled === "boolean") {
+            skill.enabled = !nextDisabled;
+          }
+        }
+      }
+      ws.send(
+        JSON.stringify({
+          type: "res",
+          id,
+          ok: true,
+          payload: { ok: true, skillKey, config: params?.config ?? {} },
+        }),
+      );
+      break;
+    }
+
+    case "skills.toggle": {
       const skillId = params?.id;
       if (skillId && state.skills) {
         const skill = state.skills.find((s) => s.id === skillId);
@@ -286,6 +428,7 @@ function handleRequest(ws: any, frame: any, state: MockGatewayState) {
         }),
       );
       break;
+    }
 
     case "node.list":
       ws.send(
@@ -313,7 +456,21 @@ function handleRequest(ws: any, frame: any, state: MockGatewayState) {
       );
       break;
 
-    case "exec.approval.resolve":
+    case "exec.approvals.get":
+      ws.send(
+        JSON.stringify({
+          type: "res",
+          id,
+          ok: true,
+          payload: {
+            approvals: state.approvals,
+            policy: { mode: "mock" },
+          },
+        }),
+      );
+      break;
+
+    case "exec.approval.resolve": {
       const approvalId = params?.id;
       if (approvalId && state.approvals) {
         state.approvals = state.approvals.filter((a) => a.id !== approvalId);
@@ -327,6 +484,7 @@ function handleRequest(ws: any, frame: any, state: MockGatewayState) {
         }),
       );
       break;
+    }
 
     case "chat.history":
       ws.send(
@@ -371,7 +529,7 @@ function handleRequest(ws: any, frame: any, state: MockGatewayState) {
       }, 100);
       break;
 
-    case "agent":
+    case "agent": {
       const newMission = {
         id: `mission-${Date.now()}`,
         runId: `run-${Date.now()}`,
@@ -404,6 +562,7 @@ function handleRequest(ws: any, frame: any, state: MockGatewayState) {
         );
       }, 100);
       break;
+    }
 
     default:
       // Unknown method - return error

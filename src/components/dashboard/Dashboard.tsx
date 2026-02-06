@@ -339,10 +339,13 @@ export function Dashboard() {
             )}
             {mainTab === "approvals" && (
               <div className="flex-1 overflow-hidden">
-                <ApprovalsPanel
-                  approvals={approvals}
-                  onResolve={resolveApproval}
-                />
+                  <ApprovalsPanel
+                    approvals={approvals}
+                    approvalsListSupported={
+                      connectionInfo?.approvalsListSupported
+                    }
+                    onResolve={resolveApproval}
+                  />
               </div>
             )}
 

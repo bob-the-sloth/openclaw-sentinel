@@ -25,12 +25,21 @@ The web UI supports the following query parameters for bootstrap configuration:
 2. **Handshake**: Click Settings gear → Test → Protocol v3 handshake with device identity
 3. **Hydration**: On first connect, UI clears demo data and fetches real state via RPC:
    - `health` → System status
-   - `system-presence` → Active agents
+   - `agents.list` → Configured agents
    - `sessions.list` → All sessions
-   - `skills.list` → Available skills
+   - `skills.status` (fallback `skills.list`) → Available skills
    - `node.list` → Connected nodes
-   - `exec.approvals.list` → Pending approvals
+   - `exec.approvals.list` (fallback `exec.approvals.get`) → Pending approvals when supported
 4. **Realtime**: Subscribe to events (`hello-ok`, `agent`, `chat`, `presence`, `health`, `exec.approval.requested`)
+
+## Browser Origin Allowlist
+
+Ensure the gateway allows both common dev origins:
+
+- `http://localhost:8080`
+- `http://127.0.0.1:8080`
+
+Gateway config key: `gateway.controlUi.allowedOrigins`.
 
 ## Testing Connection
 

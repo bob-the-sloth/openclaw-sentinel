@@ -84,6 +84,8 @@ export interface ConnectionInfo {
   isDemoMode: boolean;
   devicePaired: boolean;
   policyTickIntervalMs: number | null;
+  approvalsListSupported: boolean | null;
+  lastRefreshWarnings: string[];
 }
 
 // Validation rules for settings

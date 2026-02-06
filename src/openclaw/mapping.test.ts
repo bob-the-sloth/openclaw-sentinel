@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { mapAgent, mapSystemStatus } from './mapping';
+import { mapAgent, mapSkill, mapSystemStatus } from './mapping';
 
 describe('mapping', () => {
   it('maps presence payloads to agents with derived status', () => {
@@ -28,5 +28,55 @@ describe('mapping', () => {
   it('normalizes health uptime seconds to milliseconds', () => {
     const status = mapSystemStatus({ uptimeSeconds: 42 });
     expect(status.uptime).toBe(42000);
+  });
+
+  it('maps skills.status payloads to UI skill shape', () => {
+    const skill = mapSkill({
+      skillKey: 'apple-notes',
+      name: 'apple-notes',
+      description: 'Notes integration',
+      disabled: true,
+      eligible: false,
+      emoji: '📝',
+      source: 'openclaw-bundled',
+      requirements: {
+        bins: ['memo'],
+        anyBins: [],
+        env: ['OPENAI_API_KEY'],
+        config: [],
+        os: [],
+      },
+      missing: {
+        bins: ['memo'],
+        anyBins: [],
+        env: [],
+        config: [],
+        os: [],
+      },
+    });
+
+    expect(skill.id).toBe('apple-notes');
+    expect(skill.skillKey).toBe('apple-notes');
+    expect(skill.enabled).toBe(false);
+    expect(skill.disabled).toBe(true);
+    expect(skill.icon).toBe('📝');
+    expect(skill.eligible).toBe(false);
+    expect(skill.requirements).toEqual([
+      { type: 'binary', name: 'memo', installed: false },
+      { type: 'api_key', name: 'OPENAI_API_KEY', installed: true },
+    ]);
+  });
+
+  it('keeps legacy skill requirements array as-is', () => {
+    const skill = mapSkill({
+      id: 'legacy-skill',
+      name: 'Legacy Skill',
+      enabled: true,
+      requirements: [{ type: 'binary', name: 'python3', installed: true }],
+    });
+
+    expect(skill.requirements).toEqual([
+      { type: 'binary', name: 'python3', installed: true },
+    ]);
   });
 });

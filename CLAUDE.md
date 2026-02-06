@@ -67,6 +67,7 @@ Custom external store pattern — **not** Redux, Zustand, or any library:
 - **Default URL**: `ws://127.0.0.1:18789` (fallback when no env var set)
 - **Remote**: `wss://clawbob.tail7248b9.ts.net` via Tailscale
 - **Bootstrap**: Query params `?gatewayUrl=...&token=...` override env vars on load
+- **Control UI Origins**: Allow both `http://localhost:8080` and `http://127.0.0.1:8080` in `gateway.controlUi.allowedOrigins`
 - **Scopes**: Device must be approved with `operator.read`, `operator.write`, `operator.approvals`
 - **Reconnection**: Exponential backoff (1s → 30s cap, 5 max attempts)
 
@@ -154,9 +155,11 @@ CSS layout variables in `src/index.css`:
 | `agents.list`                                   | Fetch configured AI agents            |
 | `system-presence`                               | Fetch connected WebSocket clients     |
 | `sessions.list` / `sessions.patch`              | Session management                    |
-| `skills.list` / `skills.toggle`                 | Skills management                     |
+| `skills.status` / `skills.update`               | Skills management (current)           |
+| `skills.list` / `skills.toggle`                 | Skills management (legacy fallback)   |
 | `node.list` / `node.describe`                   | Node management                       |
-| `exec.approvals.list` / `exec.approval.resolve` | Execution approvals                   |
+| `exec.approvals.list` / `exec.approvals.get`    | Pending approvals listing             |
+| `exec.approval.resolve`                          | Resolve approvals                     |
 | `chat.history` / `chat.send`                    | Chat messages                         |
 
 ## Import Alias

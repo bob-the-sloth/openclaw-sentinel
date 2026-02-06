@@ -38,6 +38,12 @@ function createWrapper() {
   };
 }
 
+async function getLatestMockClient() {
+  const { OpenClawClient } = await import('@/openclaw/client');
+  const ctorMock = OpenClawClient as unknown as { mock: { results: Array<{ value: any }> } };
+  return ctorMock.mock.results[ctorMock.mock.results.length - 1]?.value;
+}
+
 describe('useOpenClawClient', () => {
   beforeEach(() => {
     resetToDemoState();
@@ -290,6 +296,144 @@ describe('useOpenClawClient', () => {
       // (depending on other active subscriptions)
       const listenersAfter = (OpenClawStore as any).listeners?.size ?? 0;
       expect(listenersAfter).toBeLessThanOrEqual(listenersBefore);
+    });
+  });
+
+  describe('gateway compatibility', () => {
+    it('refreshAll continues on partial failures and marks approvals list unsupported', async () => {
+      const { result } = renderHook(() => useOpenClawClient(), {
+        wrapper: createWrapper(),
+      });
+      const mockClient = await getLatestMockClient();
+
+      OpenClawStore.setState((prev) => ({
+        connectionInfo: { ...prev.connectionInfo, status: 'connected' },
+      }));
+
+      mockClient.call.mockImplementation(async (method: string) => {
+        switch (method) {
+          case 'health':
+            return { uptimeSeconds: 12 };
+          case 'agents.list':
+            return { agents: [{ id: 'agent-a', name: 'Agent A' }] };
+          case 'sessions.list':
+            return { sessions: [] };
+          case 'skills.status':
+            return {
+              skills: [
+                {
+                  skillKey: 'apple-notes',
+                  name: 'apple-notes',
+                  disabled: false,
+                  requirements: { bins: [], anyBins: [], env: [], config: [], os: [] },
+                  missing: { bins: [], anyBins: [], env: [], config: [], os: [] },
+                },
+              ],
+            };
+          case 'node.list':
+            return { nodes: [{ id: 'node-1' }] };
+          case 'exec.approvals.list':
+          case 'exec.approvals.get':
+            throw new Error(`Method ${method} not implemented`);
+          default:
+            return {};
+        }
+      });
+
+      await act(async () => {
+        await result.current.refreshAll();
+      });
+
+      const state = OpenClawStore.getState();
+      expect(state.skills.some((skill) => skill.id === 'apple-notes')).toBe(true);
+      expect(state.nodes.some((node) => node.id === 'node-1')).toBe(true);
+      expect(state.connectionInfo.approvalsListSupported).toBe(false);
+      expect(state.connectionInfo.lastRefreshWarnings.length).toBeGreaterThan(0);
+    });
+
+    it('falls back from skills.status to skills.list', async () => {
+      const { result } = renderHook(() => useOpenClawClient(), {
+        wrapper: createWrapper(),
+      });
+      const mockClient = await getLatestMockClient();
+
+      OpenClawStore.setState((prev) => ({
+        connectionInfo: { ...prev.connectionInfo, status: 'connected' },
+      }));
+
+      mockClient.call.mockImplementation(async (method: string) => {
+        switch (method) {
+          case 'health':
+            return {};
+          case 'agents.list':
+            return { agents: [{ id: 'agent-a', name: 'Agent A' }] };
+          case 'sessions.list':
+            return { sessions: [] };
+          case 'skills.status':
+            throw new Error('METHOD_NOT_FOUND');
+          case 'skills.list':
+            return {
+              skills: [{ id: 'legacy-skill', name: 'Legacy Skill', enabled: true, requirements: [] }],
+            };
+          case 'node.list':
+            return { nodes: [] };
+          case 'exec.approvals.list':
+            return { approvals: [] };
+          default:
+            return {};
+        }
+      });
+
+      await act(async () => {
+        await result.current.refreshAll();
+      });
+
+      expect(OpenClawStore.getState().skills.some((s) => s.id === 'legacy-skill')).toBe(true);
+    });
+
+    it('falls back from skills.update to skills.toggle', async () => {
+      OpenClawStore.setState((prev) => ({
+        connectionInfo: { ...prev.connectionInfo, status: 'connected' },
+        skills: [
+          {
+            id: 'skill-1',
+            name: 'Skill 1',
+            description: '',
+            enabled: true,
+            category: 'utility',
+            requirements: [],
+            icon: '✨',
+            version: '1.0.0',
+            author: 'OpenClaw',
+          },
+        ],
+      }));
+
+      const { result } = renderHook(() => useOpenClawClient(), {
+        wrapper: createWrapper(),
+      });
+      const mockClient = await getLatestMockClient();
+
+      mockClient.call.mockImplementation(async (method: string) => {
+        if (method === 'skills.update') {
+          throw new Error('Method skills.update not implemented');
+        }
+        if (method === 'skills.toggle') {
+          return { success: true };
+        }
+        return {};
+      });
+
+      await act(async () => {
+        await result.current.toggleSkill('skill-1');
+      });
+
+      expect(
+        mockClient.call.mock.calls.some(
+          (args: any[]) => args[0] === 'skills.toggle' && args[1]?.id === 'skill-1',
+        ),
+      ).toBe(true);
+      expect(OpenClawStore.getState().skills[0].enabled).toBe(false);
     });
   });
 });

@@ -24,6 +24,10 @@
    # Should be at http://localhost:8080
    ```
 
+4. **Gateway Allowed Origins**: Include both browser origins in `gateway.controlUi.allowedOrigins`
+   - `http://localhost:8080`
+   - `http://127.0.0.1:8080`
+
 ## Step-by-Step Validation
 
 ### 1. Bootstrap Connection Settings
@@ -86,7 +90,7 @@ Click through each tab and verify panels populate from gateway:
 
 #### Skills Tab
 
-- Should show actual skills from `skills.list` RPC
+- Should show actual skills from `skills.status` RPC (or fallback `skills.list`)
 - Enable/disable toggle should work
 - Categories should match gateway skills
 - **Not demo data**: Look for OpenClaw-specific skills
@@ -113,9 +117,10 @@ Click through each tab and verify panels populate from gateway:
 
 #### Approvals Tab
 
-- Shows pending execution approvals from `exec.approvals.list`
+- Shows pending execution approvals from `exec.approvals.list` (or fallback `exec.approvals.get` when available)
 - Approve/Deny buttons functional
 - Resolving approval removes it from list
+- If list methods are unavailable, UI shows: "Pending approvals list unsupported by this gateway version; showing event-driven approvals only."
 
 #### Activity Feed (right sidebar)
 

@@ -119,7 +119,10 @@ export type GatewayMethod =
   | "agents.list"
   | "sessions.list"
   | "sessions.patch"
+  | "skills.status"
   | "skills.list"
+  | "skills.update"
+  | "skills.install"
   | "skills.toggle"
   | "node.list"
   | "node.describe"
@@ -133,6 +136,7 @@ export type GatewayMethod =
   | "chat.inject"
   | "send"
   | "agent"
+  | "exec.approvals.get"
   | "exec.approvals.list"
   | "exec.approval.resolve";
 

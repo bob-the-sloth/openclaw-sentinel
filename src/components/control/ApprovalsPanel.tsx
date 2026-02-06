@@ -1,5 +1,5 @@
 import { motion, AnimatePresence } from "framer-motion";
-import { AlertTriangle, CheckCircle, Clock, ShieldAlert } from "lucide-react";
+import { CheckCircle, Clock, ShieldAlert } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -13,6 +13,7 @@ import type { ExecApproval } from "@/types/openclaw";
 
 interface ApprovalsPanelProps {
   approvals: ExecApproval[];
+  approvalsListSupported?: boolean | null;
   onResolve: (approvalId: string, decision: "approve" | "deny") => void;
 }
 
@@ -36,7 +37,11 @@ const urgencyLabels = {
   high: "Urgent",
 };
 
-export function ApprovalsPanel({ approvals, onResolve }: ApprovalsPanelProps) {
+export function ApprovalsPanel({
+  approvals,
+  approvalsListSupported,
+  onResolve,
+}: ApprovalsPanelProps) {
   return (
     <motion.div
       className="flex flex-col h-full"
@@ -53,6 +58,12 @@ export function ApprovalsPanel({ approvals, onResolve }: ApprovalsPanelProps) {
         )}
       </div>
       <div className="flex-1 overflow-y-auto p-4 space-y-3">
+        {approvalsListSupported === false && (
+          <div className="rounded-md border border-border bg-muted/40 p-3 text-xs text-muted-foreground">
+            Pending approvals list unsupported by this gateway version; showing
+            event-driven approvals only.
+          </div>
+        )}
         {approvals.length === 0 && (
           <div className="flex flex-col items-center justify-center h-full text-muted-foreground gap-3">
             <CheckCircle className="h-10 w-10 opacity-40" />

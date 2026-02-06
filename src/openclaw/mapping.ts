@@ -3,6 +3,8 @@ import type {
   ActivityEvent,
   Session,
   Skill,
+  SkillCategory,
+  SkillRequirement,
   Task,
   TaskStatus,
   SystemStatus,
@@ -176,19 +178,108 @@ export function mapSession(payload: any, existing?: Session): Session {
 }
 
 export function mapSkill(payload: any, existing?: Skill): Skill {
+  const disabled = payload?.disabled ?? (typeof payload?.enabled === "boolean"
+    ? !payload.enabled
+    : existing?.disabled);
+  const enabled = payload?.enabled ?? (typeof disabled === "boolean"
+    ? !disabled
+    : existing?.enabled ?? false);
+
+  const requirements = mapSkillRequirements(
+    payload?.requirements,
+    payload?.missing,
+    existing?.requirements ?? [],
+  );
+
   return {
     id:
-      payload?.id ?? existing?.id ?? payload?.name ?? `skill-${Math.random()}`,
-    name: payload?.name ?? existing?.name ?? "Unknown Skill",
+      payload?.skillKey ??
+      payload?.id ??
+      existing?.id ??
+      payload?.name ??
+      `skill-${Math.random()}`,
+    skillKey: payload?.skillKey ?? existing?.skillKey,
+    name: payload?.name ?? payload?.skillKey ?? existing?.name ?? "Unknown Skill",
     description: payload?.description ?? existing?.description ?? "",
-    enabled: payload?.enabled ?? existing?.enabled ?? false,
-    category: payload?.category ?? existing?.category ?? "utility",
-    requirements: payload?.requirements ?? existing?.requirements ?? [],
-    icon: payload?.icon ?? existing?.icon ?? "✨",
+    enabled,
+    disabled,
+    eligible: payload?.eligible ?? existing?.eligible,
+    source: payload?.source ?? existing?.source,
+    category: mapSkillCategory(payload?.category, existing?.category),
+    requirements,
+    icon: payload?.icon ?? payload?.emoji ?? existing?.icon ?? "✨",
     version: payload?.version ?? existing?.version ?? "0.0.0",
     author: payload?.author ?? existing?.author ?? "OpenClaw",
     configuredKeys: payload?.configuredKeys ?? existing?.configuredKeys,
   };
+}
+
+function mapSkillCategory(
+  category: unknown,
+  fallback?: SkillCategory,
+): SkillCategory {
+  if (
+    category === "llm" ||
+    category === "search" ||
+    category === "code" ||
+    category === "browser" ||
+    category === "communication" ||
+    category === "storage" ||
+    category === "utility"
+  ) {
+    return category;
+  }
+  return fallback ?? "utility";
+}
+
+function mapSkillRequirements(
+  requirements: unknown,
+  missing: unknown,
+  fallback: SkillRequirement[],
+): SkillRequirement[] {
+  if (Array.isArray(requirements)) {
+    return requirements as SkillRequirement[];
+  }
+
+  if (requirements && typeof requirements === "object") {
+    const reqObj = requirements as Record<string, unknown>;
+    const missingObj =
+      missing && typeof missing === "object"
+        ? (missing as Record<string, unknown>)
+        : {};
+    const mapped: SkillRequirement[] = [];
+
+    const pushEntries = (
+      key: "bins" | "anyBins" | "env" | "config" | "os",
+      type: SkillRequirement["type"],
+    ) => {
+      const values = Array.isArray(reqObj[key]) ? (reqObj[key] as string[]) : [];
+      const missingValues = Array.isArray(missingObj[key])
+        ? (missingObj[key] as string[])
+        : [];
+      const missingSet = new Set(missingValues);
+
+      values.forEach((value) => {
+        mapped.push({
+          type,
+          name: value,
+          installed: !missingSet.has(value),
+        });
+      });
+    };
+
+    pushEntries("bins", "binary");
+    pushEntries("anyBins", "binary");
+    pushEntries("env", "api_key");
+    pushEntries("config", "config");
+    pushEntries("os", "config");
+
+    if (mapped.length > 0) {
+      return mapped;
+    }
+  }
+
+  return fallback;
 }
 
 export function mapRunStatus(status?: string): TaskStatus {
@@ -360,5 +451,6 @@ export function mapApproval(payload: any): ExecApproval {
       : undefined,
     request: payload?.request ?? payload?.summary,
     details: payload,
+    source: payload?.source,
   };
 }

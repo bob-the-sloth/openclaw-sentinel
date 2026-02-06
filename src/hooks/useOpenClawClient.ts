@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useToast } from "@/hooks/use-toast";
 import { OpenClawClient } from "@/openclaw/client";
-import type { GatewayEvent, HelloOk } from "@/openclaw/protocol";
+import type { GatewayEvent, GatewayMethod, HelloOk } from "@/openclaw/protocol";
 import { helloOkSchema } from "@/openclaw/protocol";
 import {
   mapAgent,
@@ -54,6 +54,171 @@ function mergeById<T extends { id: string }>(
     map.set(item.id, mergeFn(item, existing));
   });
   return Array.from(map.values());
+}
+
+type ErrorKind =
+  | "method_not_found"
+  | "missing_scope"
+  | "auth"
+  | "timeout"
+  | "origin_not_allowed"
+  | "not_connected"
+  | "other";
+
+interface GatewayCallAttempt {
+  method: GatewayMethod;
+  params?: Record<string, unknown>;
+}
+
+interface GatewayCallResult {
+  payload: unknown;
+  method: GatewayMethod;
+  usedFallback: boolean;
+}
+
+interface GatewayErrorDetails {
+  kind: ErrorKind;
+  message: string;
+  title: string;
+  hint: string;
+}
+
+function isMethodMissingError(message: string): boolean {
+  const lower = message.toLowerCase();
+  return (
+    lower.includes("method_not_found") ||
+    lower.includes("method not found") ||
+    lower.includes("unknown method") ||
+    lower.includes("not implemented") ||
+    lower.includes("unsupported method")
+  );
+}
+
+function extractErrorKind(error: unknown): ErrorKind {
+  const message =
+    error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+
+  if (isMethodMissingError(message)) return "method_not_found";
+  if (message.includes("missing scope")) return "missing_scope";
+  if (message.includes("unauthorized") || message.includes("token")) return "auth";
+  if (message.includes("timeout") || message.includes("timed out")) return "timeout";
+  if (message.includes("origin not allowed")) return "origin_not_allowed";
+  if (message.includes("not connected")) return "not_connected";
+  return "other";
+}
+
+function describeGatewayError(error: unknown): GatewayErrorDetails {
+  const message = error instanceof Error ? error.message : String(error);
+  const kind = extractErrorKind(error);
+
+  switch (kind) {
+    case "auth":
+      return {
+        kind,
+        message,
+        title: "Authentication failed",
+        hint: "Check your gateway token in Settings",
+      };
+    case "missing_scope":
+      return {
+        kind,
+        message,
+        title: "Insufficient permissions",
+        hint:
+          "Device needs scope approval. Run: openclaw devices approve <deviceId> --scopes operator.read,operator.write,operator.approvals",
+      };
+    case "timeout":
+      return {
+        kind,
+        message,
+        title: "Gateway connection timeout",
+        hint: "Check if gateway is running and reachable",
+      };
+    case "not_connected":
+      return {
+        kind,
+        message,
+        title: "Gateway not connected",
+        hint: "Verify gateway URL and network connectivity",
+      };
+    case "origin_not_allowed":
+      return {
+        kind,
+        message,
+        title: "Origin not allowed",
+        hint:
+          "Allow both http://localhost:8080 and http://127.0.0.1:8080 in gateway.controlUi.allowedOrigins",
+      };
+    case "method_not_found":
+      return {
+        kind,
+        message,
+        title: "Gateway method unavailable",
+        hint: "Gateway and UI are using different protocol versions",
+      };
+    default:
+      return {
+        kind,
+        message,
+        title: "Unable to fetch data from gateway",
+        hint: "Check gateway logs and connectivity",
+      };
+  }
+}
+
+async function callWithFallback(
+  client: OpenClawClient,
+  attempts: GatewayCallAttempt[],
+): Promise<GatewayCallResult> {
+  let lastError: unknown = new Error("No gateway call attempts provided");
+
+  for (let i = 0; i < attempts.length; i += 1) {
+    const attempt = attempts[i];
+    try {
+      const payload = await client.call(attempt.method, attempt.params);
+      return {
+        payload,
+        method: attempt.method,
+        usedFallback: i > 0,
+      };
+    } catch (error) {
+      lastError = error;
+      const kind = extractErrorKind(error);
+      if (kind !== "method_not_found" || i === attempts.length - 1) {
+        throw error;
+      }
+    }
+  }
+
+  throw lastError;
+}
+
+type RefreshDomainResult<T> =
+  | {
+      ok: true;
+      payload: T;
+    }
+  | {
+      ok: false;
+      warning: string;
+      error: GatewayErrorDetails;
+    };
+
+async function refreshDomain<T>(
+  domain: string,
+  fn: () => Promise<T>,
+): Promise<RefreshDomainResult<T>> {
+  try {
+    const payload = await fn();
+    return { ok: true, payload };
+  } catch (error) {
+    const details = describeGatewayError(error);
+    return {
+      ok: false,
+      warning: `${domain}: ${details.title}. ${details.hint}`,
+      error: details,
+    };
+  }
 }
 
 export function useOpenClawClient(): OpenClawActions {
@@ -174,7 +339,7 @@ export function useOpenClawClient(): OpenClawActions {
 
         if (event.event === "exec.approval.requested") {
           const payload = event.payload as any;
-          const approval = mapApproval(payload);
+          const approval = mapApproval({ ...payload, source: "event" });
           nextState = {
             ...nextState,
             approvals: mergeById(
@@ -292,10 +457,15 @@ export function useOpenClawClient(): OpenClawActions {
           ? hello.snapshot.presence
           : [];
         if (presenceEntries.length > 0) {
-          const agents = presenceEntries.map((item) => mapAgent(item));
           OpenClawStore.setState((prev) => ({
-            agents: mergeById(prev.agents, agents, (next, existing) =>
-              mapAgent(next, existing),
+            agents: mergeById(
+              prev.agents,
+              presenceEntries
+                .filter((item: any) =>
+                  prev.agents.some((agent) => agent.id === (item?.id ?? item?.agentId)),
+                )
+                .map((item: any) => mapAgent(item)),
+              (next, existing) => mapAgent(next, existing),
             ),
           }));
         }
@@ -313,22 +483,27 @@ export function useOpenClawClient(): OpenClawActions {
       return;
     }
 
-    try {
-      const [health, agentsConfig, sessions, skills, nodes, approvals] =
-        await Promise.all([
-          client.call("health"),
-          client.call("agents.list"),
-          client.call("sessions.list"),
-          client.call("skills.list"),
-          client.call("node.list"),
-          client.call("exec.approvals.list"),
-        ]);
+    const warnings: string[] = [];
+    const refreshErrors: GatewayErrorDetails[] = [];
+    let successCount = 0;
+    let approvalsListSupported: boolean | null =
+      OpenClawStore.getState().connectionInfo.approvalsListSupported;
 
+    const healthResult = await refreshDomain("health", () => client.call("health"));
+    if (healthResult.ok) {
+      successCount += 1;
       OpenClawStore.setState((prev) => ({
-        systemStatus: mapSystemStatus(health as any, prev.systemStatus),
+        systemStatus: mapSystemStatus(healthResult.payload as any, prev.systemStatus),
       }));
+    } else {
+      warnings.push(healthResult.warning);
+      refreshErrors.push(healthResult.error);
+    }
 
-      const agentRows = (agentsConfig as any)?.agents ?? [];
+    const agentsResult = await refreshDomain("agents", () => client.call("agents.list"));
+    if (agentsResult.ok) {
+      successCount += 1;
+      const agentRows = (agentsResult.payload as any)?.agents ?? [];
       if (Array.isArray(agentRows) && agentRows.length > 0) {
         const agents = agentRows.map((row: any) => mapAgentFromConfig(row));
         OpenClawStore.setState((prev) => ({
@@ -336,8 +511,22 @@ export function useOpenClawClient(): OpenClawActions {
             mapAgentFromConfig(next, existing),
           ),
         }));
+      } else {
+        warnings.push(
+          "agents: gateway returned no configured agents; ignoring presence-only clients",
+        );
       }
+    } else {
+      warnings.push(agentsResult.warning);
+      refreshErrors.push(agentsResult.error);
+    }
 
+    const sessionsResult = await refreshDomain("sessions", () =>
+      client.call("sessions.list"),
+    );
+    if (sessionsResult.ok) {
+      successCount += 1;
+      const sessions = sessionsResult.payload;
       const sessionList = Array.isArray(sessions)
         ? sessions
         : ((sessions as any)?.sessions ?? []);
@@ -378,124 +567,147 @@ export function useOpenClawClient(): OpenClawActions {
           ),
         }));
       }
+    } else {
+      warnings.push(sessionsResult.warning);
+      refreshErrors.push(sessionsResult.error);
+    }
 
-      const skillsList = Array.isArray(skills)
-        ? skills
-        : ((skills as any)?.skills ?? []);
+    const skillsResult = await refreshDomain("skills", () =>
+      callWithFallback(client, [
+        { method: "skills.status" },
+        { method: "skills.list" },
+      ]),
+    );
+    if (skillsResult.ok) {
+      successCount += 1;
+      const skillsPayload = skillsResult.payload.payload;
+      const skillsList = Array.isArray(skillsPayload)
+        ? skillsPayload
+        : ((skillsPayload as any)?.skills ?? []);
       if (Array.isArray(skillsList)) {
-        const mappedSkills = (skillsList as any[]).map((skill) =>
-          mapSkill(skill),
-        );
+        const mappedSkills = (skillsList as any[]).map((skill) => mapSkill(skill));
         OpenClawStore.setState((prev) => ({
           skills: mergeById(prev.skills, mappedSkills, (next, existing) =>
             mapSkill(next, existing),
           ),
         }));
       }
+    } else {
+      warnings.push(skillsResult.warning);
+      refreshErrors.push(skillsResult.error);
+    }
 
-      const nodeList = Array.isArray(nodes)
-        ? nodes
-        : ((nodes as any)?.nodes ?? []);
+    const nodesResult = await refreshDomain("nodes", () => client.call("node.list"));
+    if (nodesResult.ok) {
+      successCount += 1;
+      const nodesPayload = nodesResult.payload;
+      const nodeList = Array.isArray(nodesPayload)
+        ? nodesPayload
+        : ((nodesPayload as any)?.nodes ?? []);
       if (Array.isArray(nodeList)) {
         const mappedNodes = (nodeList as any[]).map((node) => mapNode(node));
         OpenClawStore.setState({ nodes: mappedNodes });
       }
+    } else {
+      warnings.push(nodesResult.warning);
+      refreshErrors.push(nodesResult.error);
+    }
 
-      const approvalList = Array.isArray(approvals)
-        ? approvals
-        : ((approvals as any)?.approvals ?? []);
-      if (Array.isArray(approvalList)) {
+    const approvalsResult = await refreshDomain("approvals", () =>
+      callWithFallback(client, [
+        { method: "exec.approvals.list" },
+        { method: "exec.approvals.get" },
+      ]),
+    );
+    if (approvalsResult.ok) {
+      successCount += 1;
+      const approvalsPayload = approvalsResult.payload.payload;
+      const approvalList = Array.isArray(approvalsPayload)
+        ? approvalsPayload
+        : Array.isArray((approvalsPayload as any)?.approvals)
+          ? (approvalsPayload as any).approvals
+          : Array.isArray((approvalsPayload as any)?.pending)
+            ? (approvalsPayload as any).pending
+          : null;
+
+      if (approvalList) {
+        approvalsListSupported = true;
         const mappedApprovals = (approvalList as any[]).map((approval) =>
-          mapApproval(approval),
+          mapApproval({ ...approval, source: "list" }),
         );
         OpenClawStore.setState({ approvals: mappedApprovals });
+      } else {
+        approvalsListSupported = false;
+        warnings.push(
+          "approvals: pending approvals list unsupported by this gateway; showing event-driven approvals only",
+        );
       }
+    } else {
+      const kind = approvalsResult.error.kind;
+      if (kind === "method_not_found") {
+        approvalsListSupported = false;
+        warnings.push(
+          "approvals: pending approvals list unsupported by this gateway; showing event-driven approvals only",
+        );
+      } else {
+        warnings.push(approvalsResult.warning);
+        refreshErrors.push(approvalsResult.error);
+      }
+    }
 
-      // Enrich agents with session activity counts
-      OpenClawStore.setState((prev) => {
-        const sessionCountByAgent = new Map<string, number>();
-        const recentActivityByAgent = new Map<string, Date>();
-        for (const session of prev.sessions) {
-          // Extract agent ID from session key (format: "agent:<agentId>:...")
-          const match = session.sessionKey.match(/^agent:([^:]+):/);
-          const agentId = match?.[1] ?? session.agentId;
-          sessionCountByAgent.set(
-            agentId,
-            (sessionCountByAgent.get(agentId) ?? 0) + 1,
-          );
-          const existing = recentActivityByAgent.get(agentId);
-          if (!existing || session.updatedAt > existing) {
-            recentActivityByAgent.set(agentId, session.updatedAt);
-          }
+    // Enrich agents with session activity counts
+    OpenClawStore.setState((prev) => {
+      const sessionCountByAgent = new Map<string, number>();
+      const recentActivityByAgent = new Map<string, Date>();
+      for (const session of prev.sessions) {
+        // Extract agent ID from session key (format: "agent:<agentId>:...")
+        const match = session.sessionKey.match(/^agent:([^:]+):/);
+        const agentId = match?.[1] ?? session.agentId;
+        sessionCountByAgent.set(
+          agentId,
+          (sessionCountByAgent.get(agentId) ?? 0) + 1,
+        );
+        const existing = recentActivityByAgent.get(agentId);
+        if (!existing || session.updatedAt > existing) {
+          recentActivityByAgent.set(agentId, session.updatedAt);
         }
-
-        const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000);
-        const agents = prev.agents.map((agent) => {
-          const count = sessionCountByAgent.get(agent.id) ?? 0;
-          const lastActivity = recentActivityByAgent.get(agent.id);
-          const status: typeof agent.status =
-            lastActivity && lastActivity > fiveMinutesAgo
-              ? "WORKING"
-              : count > 0
-                ? "IDLE"
-                : agent.status;
-          return { ...agent, activeSessions: count, status };
-        });
-
-        return {
-          agents,
-          systemStatus: {
-            ...prev.systemStatus,
-            tasksInQueue: prev.missions.filter(
-              (mission) => mission.status !== "DONE",
-            ).length,
-            activeAgents: agents.filter((agent) => agent.status !== "OFFLINE")
-              .length,
-            totalSessions: prev.sessions.length,
-          },
-        };
-      });
-    } catch (error) {
-      console.warn("[OpenClaw] refresh failed", error);
-
-      // Parse error and provide actionable guidance
-      const errorMessage =
-        error instanceof Error ? error.message : String(error);
-      let userFriendlyError = "Unable to fetch data from gateway";
-      let actionableHint = "";
-
-      if (
-        errorMessage.toLowerCase().includes("unauthorized") ||
-        errorMessage.toLowerCase().includes("token")
-      ) {
-        userFriendlyError = "Authentication failed";
-        actionableHint = "Check your gateway token in Settings";
-      } else if (errorMessage.toLowerCase().includes("missing scope")) {
-        userFriendlyError = "Insufficient permissions";
-        actionableHint =
-          "Device needs scope approval. Run: openclaw devices approve <deviceId> --scopes operator.read,operator.write,operator.approvals";
-      } else if (errorMessage.toLowerCase().includes("pairing")) {
-        userFriendlyError = "Device pairing required";
-        actionableHint =
-          "Run: openclaw devices list && openclaw devices approve <requestId>";
-      } else if (
-        errorMessage.toLowerCase().includes("timeout") ||
-        errorMessage.toLowerCase().includes("timed out")
-      ) {
-        userFriendlyError = "Gateway connection timeout";
-        actionableHint = "Check if gateway is running and reachable";
-      } else if (errorMessage.toLowerCase().includes("not connected")) {
-        userFriendlyError = "Gateway not connected";
-        actionableHint = "Verify gateway URL and network connectivity";
       }
 
-      updateConnectionInfo({
-        lastError: `${userFriendlyError}: ${actionableHint}`,
+      const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000);
+      const agents = prev.agents.map((agent) => {
+        const count = sessionCountByAgent.get(agent.id) ?? 0;
+        const lastActivity = recentActivityByAgent.get(agent.id);
+        const nextStatus: typeof agent.status =
+          lastActivity && lastActivity > fiveMinutesAgo
+            ? "WORKING"
+            : count > 0
+              ? "IDLE"
+              : agent.status;
+        return { ...agent, activeSessions: count, status: nextStatus };
       });
 
+      return {
+        agents,
+        systemStatus: {
+          ...prev.systemStatus,
+          tasksInQueue: prev.missions.filter((mission) => mission.status !== "DONE")
+            .length,
+          activeAgents: agents.filter((agent) => agent.status !== "OFFLINE").length,
+          totalSessions: prev.sessions.length,
+        },
+      };
+    });
+
+    updateConnectionInfo({
+      approvalsListSupported,
+      lastRefreshWarnings: warnings,
+      lastError: warnings.length > 0 ? warnings.join(" | ") : null,
+    });
+
+    if (successCount === 0 && refreshErrors.length > 0) {
       toast({
-        title: userFriendlyError,
-        description: actionableHint,
+        title: refreshErrors[0].title,
+        description: refreshErrors[0].hint,
         variant: "destructive",
       });
     }
@@ -511,8 +723,9 @@ export function useOpenClawClient(): OpenClawActions {
       },
       onHello: handleHello,
       onError: (error) => {
+        const details = describeGatewayError(error);
         updateConnectionInfo({
-          lastError: error.message,
+          lastError: `${details.title}: ${details.hint}`,
           status: "disconnected",
         });
       },
@@ -703,23 +916,73 @@ export function useOpenClawClient(): OpenClawActions {
         return;
       }
 
-      OpenClawStore.setState((prev) => ({
-        skills: prev.skills.map((skill) =>
-          skill.id === skillId ? { ...skill, enabled: !skill.enabled } : skill,
+      const previousSkills = OpenClawStore.getState().skills;
+      const targetSkill = previousSkills.find((skill) => skill.id === skillId);
+      if (!targetSkill) return;
+      const nextEnabled = !targetSkill.enabled;
+      const nextDisabled = !nextEnabled;
+
+      OpenClawStore.setState({
+        skills: previousSkills.map((skill) =>
+          skill.id === skillId
+            ? { ...skill, enabled: nextEnabled, disabled: nextDisabled }
+            : skill,
         ),
-      }));
+      });
 
       try {
-        await client.call(
-          "skills.toggle",
-          { id: skillId },
-          { idempotencyKey: crypto.randomUUID() },
-        );
+        const idempotencyKey = crypto.randomUUID();
+        let usedLegacyToggle = false;
+        const modernAttempts = [
+          {
+            skillKey: skillId,
+            patch: [{ op: "replace", path: "/disabled", value: nextDisabled }],
+          },
+          {
+            skillKey: skillId,
+            config: { disabled: nextDisabled },
+          },
+          {
+            skillKey: skillId,
+            disabled: nextDisabled,
+          },
+        ];
+
+        for (const params of modernAttempts) {
+          try {
+            await client.call("skills.update", params, { idempotencyKey });
+            usedLegacyToggle = false;
+            break;
+          } catch (error) {
+            const kind = extractErrorKind(error);
+            const message =
+              error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+            const isParamValidationError =
+              message.includes("invalid skills.update params") ||
+              message.includes("must have required property") ||
+              message.includes("additional properties");
+
+            if (kind === "method_not_found") {
+              usedLegacyToggle = true;
+              break;
+            }
+            if (isParamValidationError) {
+              usedLegacyToggle = true;
+              continue;
+            }
+            throw error;
+          }
+        }
+
+        if (usedLegacyToggle) {
+          await client.call("skills.toggle", { id: skillId }, { idempotencyKey });
+        }
       } catch (error) {
+        OpenClawStore.setState({ skills: previousSkills });
+        const details = describeGatewayError(error);
         toast({
           title: "Skill update failed",
-          description:
-            error instanceof Error ? error.message : "Unable to toggle skill",
+          description: `${details.message}. ${details.hint}`,
           variant: "destructive",
         });
       }

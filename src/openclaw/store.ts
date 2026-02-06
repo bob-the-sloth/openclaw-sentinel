@@ -51,6 +51,8 @@ const defaultConnectionInfo: ConnectionInfo = {
   isDemoMode: true,
   devicePaired: false,
   policyTickIntervalMs: null,
+  approvalsListSupported: null,
+  lastRefreshWarnings: [],
 };
 
 const initialState: OpenClawState = {
