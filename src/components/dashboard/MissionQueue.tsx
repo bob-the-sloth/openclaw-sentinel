@@ -15,6 +15,8 @@ import {
 import { sortableKeyboardCoordinates } from '@dnd-kit/sortable';
 import { KanbanColumn } from './KanbanColumn';
 import { TaskCard } from './TaskCard';
+import { MobileKanbanView } from './MobileKanbanView';
+import { useBreakpoint } from '@/hooks/useBreakpoint';
 import type { Task, Agent, TaskStatus } from '@/types/openclaw';
 
 interface MissionQueueProps {
@@ -37,6 +39,8 @@ const statusColumns: { id: TaskStatus; label: string; color: string }[] = [
 ];
 
 export function MissionQueue({ tasks, agents, onUpdateTaskStatus, onReorderTasks, onAddTask, onDeleteTask, highlightTaskId, onHighlightComplete }: MissionQueueProps) {
+  const breakpoint = useBreakpoint();
+  const isMobile = breakpoint === "mobile";
   const [activeId, setActiveId] = useState<string | null>(null);
 
   const sensors = useSensors(
@@ -121,6 +125,22 @@ export function MissionQueue({ tasks, agents, onUpdateTaskStatus, onReorderTasks
       onUpdateTaskStatus(activeTaskId, targetColumn);
     }
   };
+
+  // Mobile: use dedicated mobile view with swipe gestures
+  if (isMobile) {
+    return (
+      <MobileKanbanView
+        tasks={tasks}
+        agents={agents}
+        onUpdateTaskStatus={onUpdateTaskStatus}
+        onReorderTasks={onReorderTasks}
+        onAddTask={onAddTask}
+        onDeleteTask={onDeleteTask}
+        highlightTaskId={highlightTaskId}
+        onHighlightComplete={onHighlightComplete}
+      />
+    );
+  }
 
   return (
     <motion.div

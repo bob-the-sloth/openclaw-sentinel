@@ -1,24 +1,10 @@
 import { useState, useCallback, useEffect, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
 import { motion } from "framer-motion";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import {
-  LayoutGrid,
-  Zap,
-  MessageSquare,
-  Layers,
-  Server,
-  ShieldCheck,
-  House,
-  Cable,
-  Clock3,
-  SlidersHorizontal,
-  Bug,
-  Logs,
-  RefreshCw,
-} from "lucide-react";
 import { MetricsHeader } from "@/components/dashboard/MetricsHeader";
 import { AgentSidebar } from "@/components/dashboard/AgentSidebar";
+import { MobileAgentDrawer } from "@/components/dashboard/MobileAgentDrawer";
+import { TabNavigation, type MainTab } from "@/components/dashboard/TabNavigation";
 import { MissionQueue } from "@/components/dashboard/MissionQueue";
 import { ActivityFeed } from "@/components/dashboard/ActivityFeed";
 import { SkillsPanel } from "@/components/dashboard/SkillsPanel";
@@ -31,7 +17,6 @@ import { ChatPanel } from "@/components/control/ChatPanel";
 import { SessionsPanel } from "@/components/control/SessionsPanel";
 import { NodesPanel } from "@/components/control/NodesPanel";
 import { ApprovalsPanel } from "@/components/control/ApprovalsPanel";
-import { Badge } from "@/components/ui/badge";
 import { OverviewPanel } from "@/components/control/OverviewPanel";
 import { ChannelsPanel } from "@/components/control/ChannelsPanel";
 import { CronPanel } from "@/components/control/CronPanel";
@@ -41,21 +26,6 @@ import { LogsPanel } from "@/components/control/LogsPanel";
 import { UpdatePanel } from "@/components/control/UpdatePanel";
 import { CommandPalette } from "@/components/CommandPalette";
 import type { SkillCategory } from "@/types/openclaw";
-
-type MainTab =
-  | "overview"
-  | "missions"
-  | "chat"
-  | "channels"
-  | "skills"
-  | "sessions"
-  | "cron"
-  | "nodes"
-  | "approvals"
-  | "config"
-  | "debug"
-  | "logs"
-  | "update";
 
 export function Dashboard() {
   const {
@@ -258,8 +228,10 @@ export function Dashboard() {
   ).length;
   const inboxMissions = missions.filter((mission) => mission.status === "INBOX").length;
 
-  const showSidebar = breakpoint !== "tablet";
+  const showSidebar = breakpoint === "desktop" || breakpoint === "laptop";
+  const showMobileDrawer = breakpoint === "tablet" || breakpoint === "mobile";
   const sidebarCollapsedDefault = breakpoint === "laptop";
+  const isMobileNav = breakpoint === "tablet" || breakpoint === "mobile";
 
   const commandItems = useMemo(
     () => [
@@ -308,6 +280,14 @@ export function Dashboard() {
       <CommandPalette items={commandItems} />
 
       <div className="flex flex-1 overflow-hidden">
+        {showMobileDrawer && (
+          <MobileAgentDrawer
+            agents={agents}
+            selectedAgentId={selectedAgentId}
+            onSelectAgent={setSelectedAgentId}
+          />
+        )}
+
         {showSidebar && (
           <AgentSidebar
             agents={agents}
@@ -325,65 +305,16 @@ export function Dashboard() {
           transition={{ duration: 0.3, delay: 0.1 }}
         >
           <div className="px-4 py-3 border-b border-border bg-background/50">
-            <Tabs value={mainTab} onValueChange={(value) => setMainTab(value as MainTab)}>
-              <TabsList className="h-auto flex flex-wrap gap-1 p-1">
-                <TabsTrigger value="overview" className="gap-2">
-                  <House className="h-4 w-4" />
-                  {breakpoint !== "tablet" && "Overview"}
-                </TabsTrigger>
-                <TabsTrigger value="chat" className="gap-2" data-testid="tab-chat">
-                  <MessageSquare className="h-4 w-4" />
-                  {breakpoint !== "tablet" && "Chat"}
-                </TabsTrigger>
-                <TabsTrigger value="channels" className="gap-2">
-                  <Cable className="h-4 w-4" />
-                  {breakpoint !== "tablet" && "Channels"}
-                </TabsTrigger>
-                <TabsTrigger value="sessions" className="gap-2" data-testid="tab-sessions">
-                  <Layers className="h-4 w-4" />
-                  {breakpoint !== "tablet" && "Sessions"}
-                  {activeSessions > 0 && <Badge variant="secondary">{activeSessions}</Badge>}
-                </TabsTrigger>
-                <TabsTrigger value="cron" className="gap-2">
-                  <Clock3 className="h-4 w-4" />
-                  {breakpoint !== "tablet" && "Cron"}
-                </TabsTrigger>
-                <TabsTrigger value="skills" className="gap-2" data-testid="tab-skills">
-                  <Zap className="h-4 w-4" />
-                  {breakpoint !== "tablet" && "Skills"}
-                </TabsTrigger>
-                <TabsTrigger value="approvals" className="gap-2" data-testid="tab-approvals">
-                  <ShieldCheck className="h-4 w-4" />
-                  {breakpoint !== "tablet" && "Approvals"}
-                  {pendingApprovals > 0 && <Badge variant="destructive">{pendingApprovals}</Badge>}
-                </TabsTrigger>
-                <TabsTrigger value="config" className="gap-2">
-                  <SlidersHorizontal className="h-4 w-4" />
-                  {breakpoint !== "tablet" && "Config"}
-                </TabsTrigger>
-                <TabsTrigger value="debug" className="gap-2">
-                  <Bug className="h-4 w-4" />
-                  {breakpoint !== "tablet" && "Debug"}
-                </TabsTrigger>
-                <TabsTrigger value="logs" className="gap-2">
-                  <Logs className="h-4 w-4" />
-                  {breakpoint !== "tablet" && "Logs"}
-                </TabsTrigger>
-                <TabsTrigger value="update" className="gap-2">
-                  <RefreshCw className="h-4 w-4" />
-                  {breakpoint !== "tablet" && "Update"}
-                </TabsTrigger>
-                <TabsTrigger value="missions" className="gap-2" data-testid="tab-missions">
-                  <LayoutGrid className="h-4 w-4" />
-                  {breakpoint !== "tablet" && "Missions"}
-                  {inboxMissions > 0 && <Badge variant="secondary">{inboxMissions}</Badge>}
-                </TabsTrigger>
-                <TabsTrigger value="nodes" className="gap-2" data-testid="tab-nodes">
-                  <Server className="h-4 w-4" />
-                  {breakpoint !== "tablet" && "Nodes"}
-                </TabsTrigger>
-              </TabsList>
-            </Tabs>
+            <TabNavigation
+              currentTab={mainTab}
+              onTabChange={setMainTab}
+              badges={{
+                sessions: activeSessions,
+                approvals: pendingApprovals,
+                missions: inboxMissions,
+              }}
+              isMobile={isMobileNav}
+            />
           </div>
 
           <div className="flex-1 flex overflow-hidden">

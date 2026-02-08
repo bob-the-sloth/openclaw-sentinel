@@ -195,6 +195,31 @@
     background-color: hsl(var(--border));
     border-radius: 3px;
   }
+
+  /* Touch target minimum size (44x44px for accessibility) */
+  .touch-target {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+
+/* Touch device optimizations */
+@media (pointer: coarse) {
+  button,
+  [role="button"],
+  a,
+  input,
+  select,
+  textarea {
+    min-height: 44px;
+  }
+
+  /* Ensure tab triggers are touch-friendly */
+  [role="tab"] {
+    min-height: 44px;
+    padding-left: 12px;
+    padding-right: 12px;
+  }
 }
 
 /* Breathe animation for connection pulse */

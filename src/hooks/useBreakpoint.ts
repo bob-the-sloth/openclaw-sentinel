@@ -1,13 +1,14 @@
 import { useSyncExternalStore } from "react";
 
-type Breakpoint = "desktop" | "laptop" | "tablet";
+type Breakpoint = "desktop" | "laptop" | "tablet" | "mobile";
 
 function getBreakpoint(): Breakpoint {
   if (typeof window === "undefined") return "desktop";
   const w = window.innerWidth;
   if (w >= 1280) return "desktop";
   if (w >= 1024) return "laptop";
-  return "tablet";
+  if (w >= 768) return "tablet";
+  return "mobile";
 }
 
 let currentBreakpoint = getBreakpoint();
