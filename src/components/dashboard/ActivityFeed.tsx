@@ -1,23 +1,6 @@
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
-import { formatDistanceToNow } from "date-fns";
-import {
-  MessageSquare,
-  CheckCircle2,
-  PlayCircle,
-  AlertCircle,
-  Zap,
-  Brain,
-  FileText,
-  Clock,
-  AtSign,
-  ThumbsUp,
-  AlertTriangle,
-  GitPullRequest,
-  Hand,
-  PanelRightOpen,
-  PanelRightClose,
-} from "lucide-react";
-import { useState } from "react";
+import { Clock, PanelRightOpen, PanelRightClose } from "lucide-react";
+import { useState, useMemo } from "react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -26,9 +9,8 @@ import {
 } from "@/components/motion/AnimatedContainers";
 import { VirtualList } from "@/components/ui/virtual-list";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import type { ActivityEvent, Agent } from "@/types/openclaw";
-import { cn } from "@/lib/utils";
+import { ActivityCard } from "./ActivityCard";
 
 interface ActivityFeedProps {
   activities: ActivityEvent[];
@@ -36,48 +18,6 @@ interface ActivityFeedProps {
   isOpen?: boolean;
   onToggle?: () => void;
 }
-
-const activityIcons = {
-  task_created: AlertCircle,
-  task_updated: PlayCircle,
-  task_completed: CheckCircle2,
-  agent_status_changed: Zap,
-  session_started: PlayCircle,
-  session_ended: CheckCircle2,
-  skill_enabled: Zap,
-  skill_disabled: AlertCircle,
-  comment_added: MessageSquare,
-  decision_made: Brain,
-  memory_updated: FileText,
-  // Agent collaboration types
-  agent_mentioned: AtSign,
-  agent_review: GitPullRequest,
-  agent_approved: ThumbsUp,
-  agent_challenged: AlertTriangle,
-  agent_delegated: GitPullRequest,
-  agent_claimed: Hand,
-};
-
-const activityColors = {
-  task_created: "text-accent",
-  task_updated: "text-role-lead",
-  task_completed: "text-status-working",
-  agent_status_changed: "text-role-specialist",
-  session_started: "text-role-lead",
-  session_ended: "text-muted-foreground",
-  skill_enabled: "text-status-working",
-  skill_disabled: "text-status-offline",
-  comment_added: "text-foreground",
-  decision_made: "text-role-specialist",
-  memory_updated: "text-role-integrator",
-  // Agent collaboration types
-  agent_mentioned: "text-accent",
-  agent_review: "text-role-specialist",
-  agent_approved: "text-status-working",
-  agent_challenged: "text-destructive",
-  agent_delegated: "text-role-lead",
-  agent_claimed: "text-role-integrator",
-};
 
 type FilterTab = "all" | "tasks" | "collaboration" | "decisions" | "status";
 
@@ -115,65 +55,81 @@ export function ActivityFeed({
 
   const getAgent = (agentId?: string) => agents.find((a) => a.id === agentId);
 
-  const filteredActivities =
+  const filteredActivities = useMemo(() =>
     filter === "all"
       ? activities
-      : activities.filter((a) => filterMap[filter].includes(a.type));
+      : activities.filter((a) => filterMap[filter].includes(a.type)),
+    [activities, filter]
+  );
+
+  // Dynamic stagger delay based on list size
+  const staggerDelay = useMemo(() => {
+    if (reduceMotion) return 0;
+    return Math.max(0.01, 0.05 - (filteredActivities.length * 0.0005));
+  }, [filteredActivities.length, reduceMotion]);
 
   const recentCount = activities.length;
 
   // Collapsed state — thin toggle strip
   if (!isOpen) {
     return (
-      <div className="flex flex-col items-center border-l border-border bg-card w-10 h-full">
+      <aside 
+        className="flex flex-col items-center border-l border-border bg-card w-10 h-full"
+        aria-label="Activity feed (collapsed)"
+      >
         <Button
           variant="ghost"
           size="icon"
-          className="mt-3 h-8 w-8 relative"
+          className="mt-3 h-8 w-8 relative min-h-[44px] min-w-[44px]"
           onClick={onToggle}
           aria-label="Open activity feed"
+          aria-expanded="false"
         >
           <PanelRightOpen className="h-4 w-4" />
           {recentCount > 0 && (
             <Badge
               variant="secondary"
               className="absolute -top-1 -right-1 h-4 min-w-[16px] px-1 text-xs"
+              aria-label={`${recentCount} activities`}
             >
               {recentCount > 99 ? "99+" : recentCount}
             </Badge>
           )}
         </Button>
-      </div>
+      </aside>
     );
   }
 
   return (
-    <motion.div
+    <motion.aside
       className="flex flex-col h-full border-l border-border bg-card"
       style={{ width: "var(--activity-width, 360px)" }}
       initial={{ x: 20, opacity: 0 }}
       animate={{ x: 0, opacity: 1 }}
       transition={{ duration: 0.4, ease: [0.25, 0.1, 0.25, 1] }}
+      aria-label="Activity feed"
     >
       {/* Header */}
       <div className="p-4 border-b border-border">
         <div className="flex items-center justify-between mb-3">
-          <h2 className="font-semibold text-sm">Activity Feed</h2>
+          <h2 className="font-semibold text-sm" id="activity-feed-title">Activity Feed</h2>
           <div className="flex items-center gap-2">
             <motion.div
               className="flex items-center gap-1 text-xs text-muted-foreground"
               animate={{ opacity: isPaused ? 1 : 0.5 }}
+              aria-live="polite"
             >
-              <Clock className="h-3 w-3" />
+              <Clock className="h-3 w-3" aria-hidden="true" />
               <span>{isPaused ? "Paused" : "Live"}</span>
             </motion.div>
             {onToggle && (
               <Button
                 variant="ghost"
                 size="icon"
-                className="h-7 w-7"
+                className="h-7 w-7 min-h-[44px] min-w-[44px] -m-2"
                 onClick={onToggle}
                 aria-label="Close activity feed"
+                aria-expanded="true"
               >
                 <PanelRightClose className="h-4 w-4" />
               </Button>
@@ -181,21 +137,25 @@ export function ActivityFeed({
           </div>
         </div>
 
-        <Tabs value={filter} onValueChange={(v) => setFilter(v as FilterTab)}>
+        <Tabs 
+          value={filter} 
+          onValueChange={(v) => setFilter(v as FilterTab)}
+          aria-label="Filter activities"
+        >
           <TabsList className="grid w-full grid-cols-5 h-8">
-            <TabsTrigger value="all" className="text-xs">
+            <TabsTrigger value="all" className="text-xs" aria-label="Show all activities">
               All
             </TabsTrigger>
-            <TabsTrigger value="tasks" className="text-xs">
+            <TabsTrigger value="tasks" className="text-xs" aria-label="Show task activities">
               Tasks
             </TabsTrigger>
-            <TabsTrigger value="collaboration" className="text-xs">
+            <TabsTrigger value="collaboration" className="text-xs" aria-label="Show collaboration activities">
               Collab
             </TabsTrigger>
-            <TabsTrigger value="decisions" className="text-xs">
+            <TabsTrigger value="decisions" className="text-xs" aria-label="Show decision activities">
               Decisions
             </TabsTrigger>
-            <TabsTrigger value="status" className="text-xs">
+            <TabsTrigger value="status" className="text-xs" aria-label="Show status activities">
               Status
             </TabsTrigger>
           </TabsList>
@@ -207,6 +167,9 @@ export function ActivityFeed({
         className="flex-1 overflow-hidden"
         onMouseEnter={() => setIsPaused(true)}
         onMouseLeave={() => setIsPaused(false)}
+        role="feed"
+        aria-labelledby="activity-feed-title"
+        aria-busy={!isPaused}
       >
         {filteredActivities.length > 60 ? (
           <VirtualList
@@ -227,7 +190,7 @@ export function ActivityFeed({
           <div className="flex-1 overflow-y-auto scrollbar-thin">
             <StaggerContainer
               className="p-3 space-y-2"
-              staggerDelay={reduceMotion ? 0 : 0.03}
+              staggerDelay={staggerDelay}
             >
               <AnimatePresence mode={reduceMotion ? "sync" : "popLayout"}>
                 {filteredActivities.map((activity) => (
@@ -243,57 +206,11 @@ export function ActivityFeed({
           </div>
         )}
       </div>
-    </motion.div>
-  );
-}
-
-interface ActivityCardProps {
-  activity: ActivityEvent;
-  agent?: Agent;
-}
-
-function ActivityCard({ activity, agent }: ActivityCardProps) {
-  const Icon = activityIcons[activity.type];
-  const colorClass = activityColors[activity.type];
-
-  return (
-    <motion.div
-      className="group relative flex gap-3 rounded-lg p-3 bg-secondary/30 hover:bg-secondary/60 transition-colors h-[76px]"
-      layout
-      initial={{ opacity: 0, y: -10, scale: 0.98 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      exit={{ opacity: 0, y: 10, scale: 0.98 }}
-      transition={{ type: "spring", stiffness: 400, damping: 30 }}
-    >
-      {/* Icon */}
-      <div className={cn("shrink-0 mt-0.5", colorClass)}>
-        <Icon className="h-4 w-4" />
+      
+      {/* Live region for screen reader announcements */}
+      <div aria-live="polite" aria-atomic="true" className="sr-only">
+        {filteredActivities.length} activities
       </div>
-
-      {/* Content */}
-      <div className="flex-1 min-w-0">
-        <div className="flex items-start justify-between gap-2">
-          <p className="text-sm leading-relaxed">{activity.description}</p>
-        </div>
-
-        <div className="flex items-center gap-2 mt-2">
-          {agent && (
-            <div className="flex items-center gap-1.5">
-              <Avatar className="h-5 w-5">
-                <AvatarFallback className="text-[10px] bg-secondary">
-                  {agent.identity.emoji}
-                </AvatarFallback>
-              </Avatar>
-              <span className="text-xs text-muted-foreground">
-                {agent.identity.name}
-              </span>
-            </div>
-          )}
-          <span className="text-xs text-muted-foreground">
-            {formatDistanceToNow(activity.timestamp, { addSuffix: true })}
-          </span>
-        </div>
-      </div>
-    </motion.div>
+    </motion.aside>
   );
 }

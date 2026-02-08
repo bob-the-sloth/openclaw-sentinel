@@ -91,7 +91,7 @@
     --secondary-foreground: 220 14% 90%;
 
     --muted: 222 20% 16%;
-    --muted-foreground: 220 10% 55%;
+    --muted-foreground: 220 10% 65%; /* Improved contrast for WCAG AA */
 
     --accent: 32 95% 55%;
     --accent-foreground: 0 0% 100%;

@@ -7,9 +7,32 @@
   flex-direction: column;
 }
 
-/* Smooth transitions for theme changes — scoped to color properties only */
-* {
-  transition-property: background-color, border-color, color;
-  transition-duration: 200ms;
+/* Targeted transitions for interactive elements only (performance fix) */
+button,
+a,
+[role="button"],
+.card,
+input,
+textarea,
+select {
+  transition-property: background-color, border-color, box-shadow;
+  transition-duration: 150ms;
   transition-timing-function: ease-out;
+}
+
+/* Skip link for accessibility */
+.skip-link {
+  position: absolute;
+  top: -100%;
+  left: 0;
+  z-index: 9999;
+  padding: 1rem 1.5rem;
+  background: hsl(var(--primary));
+  color: hsl(var(--primary-foreground));
+  border-radius: 0 0 0.5rem 0;
+  transition: top 0.2s ease;
+}
+
+.skip-link:focus {
+  top: 0;
 }
