@@ -318,6 +318,7 @@ export function Dashboard() {
         )}
 
         <motion.main
+          id="main-content"
           className="flex-1 flex flex-col overflow-hidden"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}

@@ -1,5 +1,6 @@
 import { motion } from "framer-motion";
 import { formatDistanceToNow } from "date-fns";
+import { memo } from "react";
 import {
   GripVertical,
   Clock,
@@ -39,7 +40,7 @@ interface TaskCardProps {
   onDelete?: (taskId: string) => void;
 }
 
-export function TaskCard({
+export const TaskCard = memo(function TaskCard({
   task,
   agent,
   agents = [],
@@ -75,6 +76,8 @@ export function TaskCard({
         whileHover={!isDragging && !isOverlay ? { y: -2 } : undefined}
         whileTap={!isOverlay ? { scale: 0.98 } : undefined}
         data-testid={`task-card-${task.id}`}
+        role="article"
+        aria-label={`Task: ${task.title}, Priority: ${task.priority}`}
       >
         {/* Delete Button */}
         {onDelete && !isOverlay && (
@@ -85,15 +88,20 @@ export function TaskCard({
             }}
             className="absolute top-2 right-2 z-10 opacity-30 group-hover:opacity-100
                        p-1 rounded-full bg-destructive/10 hover:bg-destructive/20
-                       text-destructive transition-all duration-200 hover:scale-110"
+                       text-destructive transition-all duration-200 hover:scale-110
+                       min-h-[44px] min-w-[44px] flex items-center justify-center -m-2"
             data-testid={`task-delete-${task.id}`}
+            aria-label={`Delete task: ${task.title}`}
           >
             <X className="h-3.5 w-3.5" />
           </button>
         )}
 
         {/* Drag Handle */}
-        <div className="absolute left-1 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-50 transition-opacity">
+        <div 
+          className="absolute left-1 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-50 transition-opacity"
+          aria-hidden="true"
+        >
           <GripVertical className="h-4 w-4 text-muted-foreground" />
         </div>
 
@@ -116,9 +124,9 @@ export function TaskCard({
                   )}
                 >
                   {task.assignmentType === "claimed" ? (
-                    <Hand className="h-3 w-3" />
+                    <Hand className="h-3 w-3" aria-hidden="true" />
                   ) : (
-                    <GitPullRequest className="h-3 w-3" />
+                    <GitPullRequest className="h-3 w-3" aria-hidden="true" />
                   )}
                 </div>
               </TooltipTrigger>
@@ -143,14 +151,15 @@ export function TaskCard({
 
         {/* Tags */}
         {task.tags.length > 0 && (
-          <div className="flex flex-wrap gap-1 mb-3">
+          <div className="flex flex-wrap gap-1 mb-3" role="list" aria-label="Task tags">
             {task.tags.slice(0, 3).map((tag) => (
               <Badge
                 key={tag}
                 variant="outline"
                 className="text-xs px-1.5 py-0"
+                role="listitem"
               >
-                <Tag className="h-2.5 w-2.5 mr-1" />
+                <Tag className="h-2.5 w-2.5 mr-1" aria-hidden="true" />
                 {tag}
               </Badge>
             ))}
@@ -200,7 +209,7 @@ export function TaskCard({
               <Tooltip>
                 <TooltipTrigger asChild>
                   <div className="flex items-center gap-1 text-muted-foreground">
-                    <MessageSquare className="h-3 w-3" />
+                    <MessageSquare className="h-3 w-3" aria-hidden="true" />
                     <span className="text-xs">{commentCount}</span>
                   </div>
                 </TooltipTrigger>
@@ -234,20 +243,24 @@ export function TaskCard({
             </div>
           ) : (
             <div className="flex items-center gap-1 text-muted-foreground">
-              <User className="h-3 w-3" />
+              <User className="h-3 w-3" aria-hidden="true" />
               <span className="text-xs">Unassigned</span>
             </div>
           )}
 
           {/* Time */}
           <div className="flex items-center gap-1 text-muted-foreground">
-            <Clock className="h-3 w-3" />
-            <span className="text-xs">
+            <Clock className="h-3 w-3" aria-hidden="true" />
+            <time 
+              className="text-xs" 
+              dateTime={task.createdAt.toISOString()}
+              title={task.createdAt.toLocaleString()}
+            >
               {formatDistanceToNow(task.createdAt, { addSuffix: false })}
-            </span>
+            </time>
           </div>
         </div>
       </motion.div>
     </TooltipProvider>
   );
-}
+});
