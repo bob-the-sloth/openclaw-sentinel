@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { Play, Plus, Power } from "lucide-react";
+import { Clock3, Play, Plus, Power } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { EmptyState } from "@/components/shared/EmptyState";
 import type { CronJob, CronRun } from "@/types/control-ui";
 
 interface CronPanelProps {
@@ -67,9 +68,12 @@ export function CronPanel({
       </Card>
 
       {jobs.length === 0 && (
-        <div className="text-sm text-muted-foreground py-6 text-center">
-          No cron jobs configured.
-        </div>
+        <EmptyState
+          icon={Clock3}
+          heading="No cron jobs"
+          subtext="Create a job to schedule recurring tasks"
+          size="sm"
+        />
       )}
 
       <div className="space-y-2">

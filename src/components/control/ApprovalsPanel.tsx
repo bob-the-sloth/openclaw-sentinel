@@ -1,5 +1,6 @@
 import { motion, AnimatePresence } from "framer-motion";
 import { CheckCircle, Clock, ShieldAlert } from "lucide-react";
+import { EmptyState } from "@/components/shared/EmptyState";
 import { formatDistanceToNow } from "date-fns";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -138,13 +139,13 @@ export function ApprovalsPanel({
           </div>
         )}
         {approvals.length === 0 && (
-          <div className="flex flex-col items-center justify-center h-full text-muted-foreground gap-3">
-            <CheckCircle className="h-10 w-10 opacity-40" />
-            <div className="text-center">
-              <p className="text-sm font-medium">All caught up!</p>
-              <p className="text-xs mt-1">No pending approvals</p>
-            </div>
-          </div>
+          <EmptyState
+            icon={CheckCircle}
+            heading="All caught up!"
+            subtext="No pending approvals"
+            illustration="success"
+            className="h-full"
+          />
         )}
         <AnimatePresence mode="popLayout">
           {approvals.map((approval) => (

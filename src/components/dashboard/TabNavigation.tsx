@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, Fragment } from "react";
 import {
   LayoutGrid,
   Zap,
@@ -18,10 +18,13 @@ import {
 } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
+import { Separator } from "@/components/ui/separator";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
@@ -49,26 +52,60 @@ interface TabConfig {
   testId?: string;
 }
 
-const primaryTabs: TabConfig[] = [
-  { id: "overview", label: "Overview", icon: House },
-  { id: "chat", label: "Chat", icon: MessageSquare, testId: "tab-chat" },
-  { id: "missions", label: "Missions", icon: LayoutGrid, testId: "tab-missions" },
-  { id: "approvals", label: "Approvals", icon: ShieldCheck, testId: "tab-approvals" },
+interface TabGroup {
+  id: string;
+  label: string;
+  tabs: TabConfig[];
+}
+
+const tabGroups: TabGroup[] = [
+  {
+    id: "core",
+    label: "Core",
+    tabs: [
+      { id: "overview", label: "Overview", icon: House },
+      { id: "chat", label: "Chat", icon: MessageSquare, testId: "tab-chat" },
+      { id: "missions", label: "Missions", icon: LayoutGrid, testId: "tab-missions" },
+      { id: "approvals", label: "Approvals", icon: ShieldCheck, testId: "tab-approvals" },
+    ],
+  },
+  {
+    id: "monitor",
+    label: "Monitor",
+    tabs: [
+      { id: "sessions", label: "Sessions", icon: Layers, testId: "tab-sessions" },
+      { id: "logs", label: "Logs", icon: Logs },
+      { id: "nodes", label: "Nodes", icon: Server, testId: "tab-nodes" },
+    ],
+  },
+  {
+    id: "configure",
+    label: "Configure",
+    tabs: [
+      { id: "skills", label: "Skills", icon: Zap, testId: "tab-skills" },
+      { id: "channels", label: "Channels", icon: Cable },
+      { id: "cron", label: "Cron", icon: Clock3 },
+      { id: "config", label: "Config", icon: SlidersHorizontal },
+    ],
+  },
+  {
+    id: "developer",
+    label: "Developer",
+    tabs: [
+      { id: "debug", label: "Debug", icon: Bug },
+      { id: "update", label: "Update", icon: RefreshCw },
+    ],
+  },
 ];
 
-const overflowTabs: TabConfig[] = [
-  { id: "sessions", label: "Sessions", icon: Layers, testId: "tab-sessions" },
-  { id: "channels", label: "Channels", icon: Cable },
-  { id: "cron", label: "Cron", icon: Clock3 },
-  { id: "skills", label: "Skills", icon: Zap, testId: "tab-skills" },
-  { id: "nodes", label: "Nodes", icon: Server, testId: "tab-nodes" },
-  { id: "config", label: "Config", icon: SlidersHorizontal },
-  { id: "debug", label: "Debug", icon: Bug },
-  { id: "logs", label: "Logs", icon: Logs },
-  { id: "update", label: "Update", icon: RefreshCw },
-];
+// Primary tabs shown on mobile (Core group)
+const primaryTabs = tabGroups[0].tabs;
 
-const allTabs = [...primaryTabs, ...overflowTabs];
+// Overflow groups for mobile dropdown (all except Core)
+const overflowGroups = tabGroups.slice(1);
+
+// All tabs flattened for desktop
+const allTabs = tabGroups.flatMap((group) => group.tabs);
 
 interface TabNavigationProps {
   currentTab: MainTab;
@@ -83,8 +120,12 @@ export const TabNavigation = memo(function TabNavigation({
   badges,
   isMobile,
 }: TabNavigationProps) {
-  const isOverflowTabActive = overflowTabs.some((tab) => tab.id === currentTab);
-  const activeOverflowTab = overflowTabs.find((tab) => tab.id === currentTab);
+  const isOverflowTabActive = overflowGroups.some((group) =>
+    group.tabs.some((tab) => tab.id === currentTab)
+  );
+  const activeOverflowTab = overflowGroups
+    .flatMap((g) => g.tabs)
+    .find((tab) => tab.id === currentTab);
 
   if (isMobile) {
     return (
@@ -125,36 +166,42 @@ export const TabNavigation = memo(function TabNavigation({
               aria-label="More tabs"
             >
               {isOverflowTabActive && activeOverflowTab ? (
-                <>
-                  <activeOverflowTab.icon className="h-4 w-4" />
-                </>
+                <activeOverflowTab.icon className="h-4 w-4" />
               ) : (
                 <MoreHorizontal className="h-4 w-4" />
               )}
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-48">
-            {overflowTabs.map((tab) => (
-              <DropdownMenuItem
-                key={tab.id}
-                onClick={() => onTabChange(tab.id)}
-                className={cn(
-                  "gap-2 touch-target",
-                  currentTab === tab.id && "bg-accent"
-                )}
-                data-testid={tab.testId}
-              >
-                <tab.icon className="h-4 w-4" />
-                <span className="flex-1">{tab.label}</span>
-                {badges[tab.id] && badges[tab.id]! > 0 && (
-                  <Badge
-                    variant={tab.id === "approvals" ? "destructive" : "secondary"}
-                    className="h-5 min-w-5 px-1 text-xs"
+            {overflowGroups.map((group, groupIndex) => (
+              <Fragment key={group.id}>
+                {groupIndex > 0 && <DropdownMenuSeparator />}
+                <DropdownMenuLabel className="text-xs text-muted-foreground uppercase tracking-wider">
+                  {group.label}
+                </DropdownMenuLabel>
+                {group.tabs.map((tab) => (
+                  <DropdownMenuItem
+                    key={tab.id}
+                    onClick={() => onTabChange(tab.id)}
+                    className={cn(
+                      "gap-2 touch-target",
+                      currentTab === tab.id && "bg-accent"
+                    )}
+                    data-testid={tab.testId}
                   >
-                    {badges[tab.id]}
-                  </Badge>
-                )}
-              </DropdownMenuItem>
+                    <tab.icon className="h-4 w-4" />
+                    <span className="flex-1">{tab.label}</span>
+                    {badges[tab.id] && badges[tab.id]! > 0 && (
+                      <Badge
+                        variant={tab.id === "approvals" ? "destructive" : "secondary"}
+                        className="h-5 min-w-5 px-1 text-xs"
+                      >
+                        {badges[tab.id]}
+                      </Badge>
+                    )}
+                  </DropdownMenuItem>
+                ))}
+              </Fragment>
             ))}
           </DropdownMenuContent>
         </DropdownMenu>
@@ -162,27 +209,40 @@ export const TabNavigation = memo(function TabNavigation({
     );
   }
 
-  // Desktop: show all tabs
+  // Desktop: show all tabs with group separators
   return (
     <Tabs value={currentTab} onValueChange={(v) => onTabChange(v as MainTab)}>
       <TabsList className="h-auto flex flex-wrap gap-1 p-1">
-        {allTabs.map((tab) => (
-          <TabsTrigger
-            key={tab.id}
-            value={tab.id}
-            className="gap-2"
-            data-testid={tab.testId}
-          >
-            <tab.icon className="h-4 w-4" />
-            <span>{tab.label}</span>
-            {badges[tab.id] && badges[tab.id]! > 0 && (
-              <Badge
-                variant={tab.id === "approvals" ? "destructive" : "secondary"}
-              >
-                {badges[tab.id]}
-              </Badge>
+        {tabGroups.map((group, groupIndex) => (
+          <Fragment key={group.id}>
+            {groupIndex > 0 && (
+              <Separator orientation="vertical" className="mx-1 h-6 self-center" />
             )}
-          </TabsTrigger>
+            <div
+              role="group"
+              aria-label={`${group.label} tabs`}
+              className="flex items-center gap-1"
+            >
+              {group.tabs.map((tab) => (
+                <TabsTrigger
+                  key={tab.id}
+                  value={tab.id}
+                  className="gap-2"
+                  data-testid={tab.testId}
+                >
+                  <tab.icon className="h-4 w-4" />
+                  <span>{tab.label}</span>
+                  {badges[tab.id] && badges[tab.id]! > 0 && (
+                    <Badge
+                      variant={tab.id === "approvals" ? "destructive" : "secondary"}
+                    >
+                      {badges[tab.id]}
+                    </Badge>
+                  )}
+                </TabsTrigger>
+              ))}
+            </div>
+          </Fragment>
         ))}
       </TabsList>
     </Tabs>

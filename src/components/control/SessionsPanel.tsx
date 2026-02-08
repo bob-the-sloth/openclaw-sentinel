@@ -9,6 +9,7 @@ import {
   Trash2,
   SlidersHorizontal,
 } from "lucide-react";
+import { EmptyState } from "@/components/shared/EmptyState";
 import { Badge } from "@/components/ui/badge";
 import {
   Tooltip,
@@ -86,15 +87,12 @@ export function SessionsPanel({
         )}
       </div>
       {sessions.length === 0 ? (
-        <div className="flex-1 flex flex-col items-center justify-center text-muted-foreground gap-3">
-          <Layers className="h-10 w-10 opacity-40" />
-          <div className="text-center">
-            <p className="text-sm font-medium">No sessions yet</p>
-            <p className="text-xs mt-1">
-              Sessions appear when agents start working
-            </p>
-          </div>
-        </div>
+        <EmptyState
+          icon={Layers}
+          heading="No sessions yet"
+          subtext="Sessions appear when agents start working"
+          className="flex-1"
+        />
       ) : (
         <TooltipProvider>
           <VirtualList

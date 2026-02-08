@@ -1,7 +1,8 @@
-import { Download, Pause, Play } from "lucide-react";
+import { Download, Logs, Pause, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { EmptyState } from "@/components/shared/EmptyState";
 import type { LogEntry } from "@/types/logs";
 
 interface LogsPanelProps {
@@ -73,7 +74,13 @@ export function LogsPanel({
               </div>
             ))}
             {filtered.length === 0 && (
-              <div className="text-muted-foreground">No logs yet.</div>
+              <EmptyState
+                icon={Logs}
+                heading="No logs yet"
+                subtext={query.trim() ? "No matches found" : "Logs will appear when activity starts"}
+                illustration={query.trim() ? "search" : "empty"}
+                size="sm"
+              />
             )}
           </div>
         </CardContent>

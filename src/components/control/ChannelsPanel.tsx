@@ -1,9 +1,10 @@
 import { useMemo, useState } from "react";
-import { Wifi, WifiOff, QrCode, CircleDot } from "lucide-react";
+import { Cable, Wifi, WifiOff, QrCode, CircleDot } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { EmptyState } from "@/components/shared/EmptyState";
 import type { ChannelInfo } from "@/types/control-ui";
 
 interface ChannelsPanelProps {
@@ -42,9 +43,13 @@ export function ChannelsPanel({
       />
 
       {filtered.length === 0 && (
-        <div className="text-sm text-muted-foreground py-6 text-center">
-          No channels available.
-        </div>
+        <EmptyState
+          icon={Cable}
+          heading="No channels available"
+          subtext={filter.trim() ? "Try a different search term" : "Channels will appear when configured"}
+          illustration={filter.trim() ? "search" : "default"}
+          size="sm"
+        />
       )}
 
       <div className="space-y-2">
