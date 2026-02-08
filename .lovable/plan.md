@@ -1,206 +1,146 @@
 
+# Phase 3: Polish & Refinement
 
-# Phase 2: Mobile Experience Improvements ✅ COMPLETED
-
-This plan implemented three major mobile experience enhancements: a mobile navigation drawer for agents, a tab overflow menu for the 13 navigation tabs, and a mobile-first Kanban view with swipeable columns.
+This plan implements the final phase of UX/UI improvements: redesigning the tab architecture with grouped categories, standardizing empty states across all panels, and upgrading the NotFound page with additional polish.
 
 ---
 
-## Implementation Status: COMPLETE
+## Overview
 
-| Component | Status | Files Changed |
-|-----------|--------|---------------|
-| Agent Sidebar → Mobile Drawer | ✅ Done | `MobileAgentDrawer.tsx`, `Dashboard.tsx` |
-| Tab Navigation with Overflow | ✅ Done | `TabNavigation.tsx`, `Dashboard.tsx` |
-| Mobile Kanban with Swipe | ✅ Done | `MobileKanbanView.tsx`, `MissionQueue.tsx` |
-| Touch Target Utilities | ✅ Done | `index.css` |
-| Breakpoint Hook Update | ✅ Done | `useBreakpoint.ts` |
+| Component | Current State | Target State |
+|-----------|--------------|--------------|
+| Tab Navigation | Flat list of 13 tabs (4 primary + 9 overflow) | Grouped categories with visual separators and group labels |
+| Empty States | 6 different inline implementations | Unified EmptyState component with consistent design |
+| NotFound Page | Good foundation with mascot | Enhanced with floating animations, gradient accents, and keyboard shortcuts |
 
 ---
 
 ## Implementation Details
 
-### 1. Update Breakpoint Hook
+### 1. Redesign Tab Architecture with Grouped Categories
 
-**File**: `src/hooks/useBreakpoint.ts`
+**File**: `src/components/dashboard/TabNavigation.tsx`
 
-Add "mobile" breakpoint for screens under 768px to work alongside the existing `useIsMobile` hook:
+Transform the flat tab list into logically grouped categories:
 
-```typescript
-type Breakpoint = "desktop" | "laptop" | "tablet" | "mobile";
+| Group | Tabs | Purpose |
+|-------|------|---------|
+| **Core** | Overview, Chat, Missions, Approvals | Primary user workflows |
+| **Monitor** | Sessions, Logs, Nodes | System monitoring |
+| **Configure** | Skills, Channels, Cron, Config | System configuration |
+| **Developer** | Debug, Update | Advanced/developer tools |
 
-function getBreakpoint(): Breakpoint {
-  const w = window.innerWidth;
-  if (w >= 1280) return "desktop";
-  if (w >= 1024) return "laptop";
-  if (w >= 768) return "tablet";
-  return "mobile";
-}
+**Desktop View**:
+```text
++--------------------------------------------------+
+| Core           | Monitor      | Configure        | Developer |
+| [Overview][Chat][Missions][Approvals] | [Sessions][Logs][Nodes] | [Skills][Channels][Cron][Config] | [Debug][Update] |
++--------------------------------------------------+
 ```
 
----
-
-### 2. Mobile Navigation Drawer
-
-**New File**: `src/components/dashboard/MobileAgentDrawer.tsx`
-
-Create a slide-out drawer using the existing Sheet component that contains the agent sidebar content:
-
-- Hamburger menu button in MetricsHeader (visible only on tablet/mobile)
-- Left-side Sheet containing AgentSidebar content
-- Shows agent status groups with search functionality
-- Closes on agent selection
-
+**Mobile View** (enhanced overflow):
 ```text
-+---------------------------+
-| [=] OpenClaw    (status)  |  <- Hamburger menu on left
-+---------------------------+
-|                           |
-| +---------------------+   |
-| | Agent Drawer        |   |
-| | [Search...]         |   |
-| | WORKING             |   |
-| |   Agent 1           |   |
-| |   Agent 2           |   |
-| | IDLE                |   |
-| |   Agent 3           |   |
-| +---------------------+   |
-```
-
-**Changes to MetricsHeader**: Add hamburger button that opens the drawer, only visible on tablet/mobile breakpoints.
-
----
-
-### 3. Tab Overflow Menu
-
-**File**: `src/components/dashboard/Dashboard.tsx`
-
-Restructure the 13 tabs into logical groups with a "More" overflow dropdown:
-
-| Primary Tabs (Always Visible) | Overflow Menu |
-|------------------------------|---------------|
-| Overview, Chat, Missions, Approvals | Sessions, Channels, Cron, Skills, Nodes, Config, Debug, Logs, Update |
-
-**Mobile Behavior**:
-- Show only 4 primary tabs as icons
-- "More" button opens dropdown with remaining tabs
-- Current tab highlighted even if in overflow
-
-**Desktop Behavior**:
-- Show all tabs normally (existing behavior)
-
-```text
-Mobile/Tablet View:
 +-------+-------+-------+-------+-------+
 | Home  | Chat  | Tasks | Alert | More  |
 +-------+-------+-------+-------+-------+
                               \
                                +------------------+
-                               | Sessions      5  |
-                               | Channels         |
-                               | Cron             |
-                               | Skills           |
-                               | Nodes            |
-                               | Config           |
-                               | Debug            |
-                               | Logs             |
-                               | Update           |
+                               | MONITOR          |
+                               |   Sessions    5  |
+                               |   Logs           |
+                               |   Nodes          |
+                               | CONFIGURE        |
+                               |   Skills         |
+                               |   Channels       |
+                               |   Cron           |
+                               |   Config         |
+                               | DEVELOPER        |
+                               |   Debug          |
+                               |   Update         |
                                +------------------+
 ```
 
-**New File**: `src/components/dashboard/TabNavigation.tsx`
+**Changes**:
+1. Add `TabGroup` type and group configuration
+2. Add visual separators between groups on desktop
+3. Add group labels in the overflow dropdown on mobile
+4. Subtle background color variations for each group
+5. Add group labels as section headers
 
-Extract tab navigation logic into its own component with responsive behavior:
+---
+
+### 2. Standardize Empty States
+
+**File**: `src/components/shared/EmptyState.tsx`
+
+Enhance the existing EmptyState component with additional features:
 
 ```typescript
-interface TabNavigationProps {
-  currentTab: MainTab;
-  onTabChange: (tab: MainTab) => void;
-  badges: Record<string, number>; // For pending counts
-  breakpoint: Breakpoint;
+interface EmptyStateProps {
+  icon: LucideIcon;
+  heading: string;
+  subtext: string;
+  action?: { label: string; onClick: () => void };
+  secondaryAction?: { label: string; onClick: () => void };
+  illustration?: "default" | "search" | "success" | "empty";
+  size?: "sm" | "md" | "lg";
+  className?: string;
 }
 ```
 
+**New Features**:
+- Size variants (sm for inline, md for panels, lg for full-page)
+- Illustration variants with subtle background patterns
+- Optional secondary action button
+- Consistent animation with respect to reduced motion
+
+**Update Panels to Use EmptyState**:
+
+| Panel | Current Empty State | New Implementation |
+|-------|--------------------|--------------------|
+| SessionsPanel | Inline JSX | `<EmptyState icon={Layers} heading="No sessions yet" ... />` |
+| NodesPanel | Inline JSX | `<EmptyState icon={Server} heading="No nodes connected" ... />` |
+| ApprovalsPanel | Inline JSX with CheckCircle | `<EmptyState icon={CheckCircle} heading="All caught up!" illustration="success" />` |
+| CronPanel | Basic text div | `<EmptyState icon={Clock3} heading="No cron jobs" ... />` |
+| ChannelsPanel | Basic text div | `<EmptyState icon={Cable} heading="No channels available" ... />` |
+| LogsPanel | Inline text | `<EmptyState icon={Logs} heading="No logs yet" size="sm" />` |
+| SkillsPanel | Already uses consistent pattern | Keep as-is (consistent with design) |
+
 ---
 
-### 4. Mobile Kanban View
+### 3. Upgrade NotFound Page
 
-**File**: `src/components/dashboard/MissionQueue.tsx`
+**File**: `src/pages/NotFound.tsx`
 
-Add mobile-first view with single column display and swipe navigation:
+Add premium polish to the 404 page:
 
-**Key Changes**:
-1. Detect mobile breakpoint
-2. Show only one column at a time on mobile
-3. Add column navigation tabs at top
-4. Implement touch swipe gestures for column switching
-5. Keep full Kanban layout for tablet and above
+**New Features**:
+1. **Floating animation for mascot**: Gentle up/down bob animation
+2. **Gradient accent**: Subtle gradient overlay on the mascot
+3. **Keyboard shortcut hint**: "Press Backspace to go back"
+4. **404 number animation**: Count up or glitch effect on the "404"
+5. **Background pattern**: Subtle grid or wave pattern
+6. **Recent pages suggestion**: Store recent pages in sessionStorage and suggest them
 
-**New File**: `src/components/dashboard/MobileKanbanView.tsx`
-
-Dedicated mobile component with:
-- Tab bar showing all 5 column labels
-- Active column indicator
-- Swipe gesture support using framer-motion's drag
-- Full-width column cards
-
+**Enhanced Layout**:
 ```text
-Mobile Kanban View:
-+-----------------------------------+
-| Inbox | Assigned | In Prog | ...  |  <- Column tabs
-+-----------------------------------+
-| +-------------------------------+ |
-| |  Task Card 1                  | |
-| +-------------------------------+ |
-| |  Task Card 2                  | |
-| +-------------------------------+ |
-| |  Task Card 3                  | |
-| +-------------------------------+ |
-| +-------------------------------+ |
-| |  + Add new task...            | |
-| +-------------------------------+ |
-+-----------------------------------+
-     <- Swipe ->  (gesture hints)
+                    🦞  (floating gently)
+                   404  (animated entrance)
+        
+        "Oops! This page swam away"
+        The page at /invalid-path could not be found.
+        
+        [← Go to Dashboard]  [Go Back →]
+        
+        ─────────────────────────────────
+        
+        💡 Press ⌫ Backspace to go back
+        
+        Try these instead:
+        [Overview] [Missions] [Skills] [Approvals]
+        
+        Or search with Cmd+K
 ```
-
----
-
-### 5. Touch Target Improvements
-
-**File**: `src/index.css`
-
-Add utility class for minimum touch targets:
-
-```css
-.touch-target {
-  min-height: 44px;
-  min-width: 44px;
-}
-
-@media (pointer: coarse) {
-  button, [role="button"], a {
-    min-height: 44px;
-  }
-}
-```
-
-**Apply to**:
-- All TabsTrigger elements
-- QuickAddTask input
-- TaskCard action buttons
-- Navigation elements
-
----
-
-### 6. MetricsHeader Mobile Optimization
-
-**File**: `src/components/dashboard/MetricsHeader.tsx`
-
-Simplify header on mobile:
-- Hide metric pills on mobile (already partially implemented)
-- Show only logo, connection status, and essential controls
-- Add hamburger menu for agent drawer
-- Reduce padding and logo size
 
 ---
 
@@ -208,57 +148,157 @@ Simplify header on mobile:
 
 | File | Action | Description |
 |------|--------|-------------|
-| `src/hooks/useBreakpoint.ts` | Modify | Add "mobile" breakpoint |
-| `src/components/dashboard/MobileAgentDrawer.tsx` | Create | Agent drawer using Sheet |
-| `src/components/dashboard/TabNavigation.tsx` | Create | Responsive tab navigation |
-| `src/components/dashboard/MobileKanbanView.tsx` | Create | Mobile-first Kanban |
-| `src/components/dashboard/MissionQueue.tsx` | Modify | Render mobile or desktop view |
-| `src/components/dashboard/MetricsHeader.tsx` | Modify | Add hamburger, mobile optimization |
-| `src/components/dashboard/Dashboard.tsx` | Modify | Use new TabNavigation, integrate drawer |
-| `src/index.css` | Modify | Touch target utilities |
+| `src/components/dashboard/TabNavigation.tsx` | Modify | Add grouped categories with visual separators |
+| `src/components/shared/EmptyState.tsx` | Modify | Add size variants, illustrations, secondary actions |
+| `src/components/control/SessionsPanel.tsx` | Modify | Use EmptyState component |
+| `src/components/control/NodesPanel.tsx` | Modify | Use EmptyState component |
+| `src/components/control/ApprovalsPanel.tsx` | Modify | Use EmptyState component |
+| `src/components/control/CronPanel.tsx` | Modify | Use EmptyState component |
+| `src/components/control/ChannelsPanel.tsx` | Modify | Use EmptyState component |
+| `src/components/control/LogsPanel.tsx` | Modify | Use EmptyState component |
+| `src/pages/NotFound.tsx` | Modify | Add premium animations and enhancements |
+| `.lovable/plan.md` | Modify | Update with Phase 3 completion status |
 
 ---
 
-## Technical Considerations
+## Technical Details
 
-### Swipe Gesture Implementation
-
-Using Framer Motion's drag gesture:
+### Tab Group Configuration
 
 ```typescript
+interface TabGroup {
+  id: string;
+  label: string;
+  tabs: TabConfig[];
+  color?: string; // Subtle accent color for the group
+}
+
+const tabGroups: TabGroup[] = [
+  {
+    id: "core",
+    label: "Core",
+    tabs: [
+      { id: "overview", label: "Overview", icon: House },
+      { id: "chat", label: "Chat", icon: MessageSquare },
+      { id: "missions", label: "Missions", icon: LayoutGrid },
+      { id: "approvals", label: "Approvals", icon: ShieldCheck },
+    ],
+  },
+  {
+    id: "monitor",
+    label: "Monitor",
+    color: "text-status-working",
+    tabs: [
+      { id: "sessions", label: "Sessions", icon: Layers },
+      { id: "logs", label: "Logs", icon: Logs },
+      { id: "nodes", label: "Nodes", icon: Server },
+    ],
+  },
+  {
+    id: "configure",
+    label: "Configure",
+    color: "text-accent",
+    tabs: [
+      { id: "skills", label: "Skills", icon: Zap },
+      { id: "channels", label: "Channels", icon: Cable },
+      { id: "cron", label: "Cron", icon: Clock3 },
+      { id: "config", label: "Config", icon: SlidersHorizontal },
+    ],
+  },
+  {
+    id: "developer",
+    label: "Developer",
+    color: "text-muted-foreground",
+    tabs: [
+      { id: "debug", label: "Debug", icon: Bug },
+      { id: "update", label: "Update", icon: RefreshCw },
+    ],
+  },
+];
+```
+
+### EmptyState Size Variants
+
+```typescript
+const sizeStyles = {
+  sm: {
+    container: "py-6 gap-2",
+    icon: "h-6 w-6",
+    heading: "text-xs",
+    subtext: "text-[11px]",
+  },
+  md: {
+    container: "py-12 gap-3",
+    icon: "h-10 w-10",
+    heading: "text-sm",
+    subtext: "text-xs",
+  },
+  lg: {
+    container: "py-16 gap-4",
+    icon: "h-14 w-14",
+    heading: "text-base",
+    subtext: "text-sm",
+  },
+};
+```
+
+### NotFound Floating Animation
+
+```typescript
+const floatingAnimation = {
+  y: [0, -10, 0],
+  transition: {
+    duration: 3,
+    repeat: Infinity,
+    ease: "easeInOut",
+  },
+};
+
+// Apply to mascot
 <motion.div
-  drag="x"
-  dragConstraints={{ left: 0, right: 0 }}
-  dragElastic={0.2}
-  onDragEnd={(_, info) => {
-    if (info.offset.x > 100) navigateColumn(-1);
-    else if (info.offset.x < -100) navigateColumn(1);
-  }}
+  className="text-8xl mb-6"
+  animate={reduceMotion ? {} : floatingAnimation}
+  aria-hidden="true"
 >
-  {/* Column content */}
+  🦞
 </motion.div>
 ```
 
-### Drag-and-Drop on Mobile
+### Keyboard Shortcut for Back Navigation
 
-The existing @dnd-kit implementation works with touch events. The `PointerSensor` with `activationConstraint: { distance: 8 }` handles both mouse and touch. No changes needed for drag functionality.
+```typescript
+useEffect(() => {
+  const handleKeyDown = (e: KeyboardEvent) => {
+    if (e.key === "Backspace" && 
+        document.activeElement?.tagName !== "INPUT" &&
+        document.activeElement?.tagName !== "TEXTAREA") {
+      e.preventDefault();
+      window.history.back();
+    }
+  };
+  window.addEventListener("keydown", handleKeyDown);
+  return () => window.removeEventListener("keydown", handleKeyDown);
+}, []);
+```
 
-### State Persistence
+---
 
-- Current column selection stored in component state
-- Tab selection synced with URL params (existing behavior)
-- Drawer open state managed locally
+## Accessibility Considerations
+
+1. **Tab Groups**: Add `role="group"` and `aria-label` for each tab group
+2. **Empty States**: Ensure `role="status"` and `aria-live="polite"` for dynamic content
+3. **NotFound**: Announce keyboard shortcut via `aria-label` or visible text
+4. **Reduced Motion**: All new animations check `useReducedMotion()`
 
 ---
 
 ## Testing Checklist
 
 After implementation, verify:
-1. Hamburger menu appears on tablet/mobile and opens agent drawer
-2. Tab overflow menu shows on mobile with correct grouping
-3. Kanban columns swipe smoothly on touch devices
-4. Touch targets meet 44px minimum
-5. All existing keyboard navigation still works
-6. Animations respect prefers-reduced-motion
-7. Screen reader announces drawer open/close
-
+1. Tab groups display correctly on desktop with visual separators
+2. Mobile overflow menu shows group headers
+3. All empty states use the standardized component with consistent styling
+4. NotFound page animations are smooth and respect reduced motion
+5. Backspace keyboard shortcut works from NotFound page
+6. All changes maintain existing functionality (no regressions)
+7. Screen readers properly announce group labels and empty states
