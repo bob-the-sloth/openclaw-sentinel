@@ -229,4 +229,5 @@ export interface ConnectParams {
   maxProtocol?: number;
   locale?: string;
   userAgent?: string;
+  [key: string]: unknown; // Allow additional properties for type compatibility
 }

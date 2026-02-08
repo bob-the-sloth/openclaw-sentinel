@@ -139,8 +139,8 @@ export function ChatPanel({
       {/* Session Selector */}
       <div className="flex items-center gap-2 border-b border-border px-4 py-3">
         <span className="text-sm font-medium shrink-0">Sessions</span>
-        <ScrollArea orientation="horizontal" className="flex-1">
-          <div className="flex gap-2">
+        <ScrollArea className="flex-1">
+          <div className="flex gap-2 overflow-x-auto">
             {sessions.map((session) => (
               <button
                 key={session.sessionKey}
