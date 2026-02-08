@@ -1378,7 +1378,7 @@ export function useOpenClawClient(): OpenClawActions {
         await client.call("chat.inject", {
           sessionKey,
           message: { role, content: trimmed },
-        });
+        }, { idempotencyKey: crypto.randomUUID() });
         appendAudit("chat.inject", "success", `session=${sessionKey}`);
         toast({
           title: "Message injected",
@@ -1493,8 +1493,7 @@ export function useOpenClawClient(): OpenClawActions {
       if (!guardAction("Install skill", "skills.install")) return;
       appendAudit("skills.install", "started", skillKey);
       try {
-        await client.call("skills.install", {
-          skillKey,
+        await client.call("skills.install", { skillKey }, {
           idempotencyKey: crypto.randomUUID(),
         });
         appendAudit("skills.install", "success", skillKey);
@@ -1576,7 +1575,7 @@ export function useOpenClawClient(): OpenClawActions {
 
       appendAudit("sessions.patch", "started", sessionKey);
       try {
-        await client.call("sessions.patch", { sessionKey, patch });
+        await client.call("sessions.patch", { sessionKey, patch }, { idempotencyKey: crypto.randomUUID() });
         appendAudit("sessions.patch", "success", sessionKey);
         OpenClawStore.setState((prev) => ({
           sessions: prev.sessions.map((session) =>
@@ -1756,7 +1755,7 @@ export function useOpenClawClient(): OpenClawActions {
       if (!client) return;
       if (!guardAction("Toggle cron job", "cron.toggle")) return;
       try {
-        await client.call("cron.toggle", { id: jobId, enabled });
+        await client.call("cron.toggle", { id: jobId, enabled }, { idempotencyKey: crypto.randomUUID() });
         listCron();
       } catch (error) {
         const details = classifyRpcError(error);
@@ -2018,7 +2017,7 @@ export function useOpenClawClient(): OpenClawActions {
       if (!guardAction("Set approvals policy", "exec.approvals.policy.set"))
         return;
       try {
-        await client.call("exec.approvals.policy.set", { mode });
+        await client.call("exec.approvals.policy.set", { mode }, { idempotencyKey: crypto.randomUUID() });
         OpenClawStore.setState({ approvalPolicy: { mode } });
       } catch (error) {
         const details = classifyRpcError(error);
@@ -2042,7 +2041,7 @@ export function useOpenClawClient(): OpenClawActions {
         return;
       }
       try {
-        await client.call("exec.approvals.allowlist.set", { patterns });
+        await client.call("exec.approvals.allowlist.set", { patterns }, { idempotencyKey: crypto.randomUUID() });
         OpenClawStore.setState({
           approvalAllowlist: patterns.map((pattern) => ({
             id: crypto.randomUUID(),

@@ -14,6 +14,14 @@ import {
   LEGACY_SETTINGS_STORAGE_KEY,
   type GatewaySettings,
 } from "@/config/gateway";
+import {
+  requiresConnectionConfirmation,
+  isValidGatewayUrl,
+} from "@/lib/urlValidation";
+import {
+  ExternalGatewayConfirmDialog,
+  type PendingGatewayConnection,
+} from "@/components/settings/ExternalGatewayConfirmDialog";
 
 interface GatewaySettingsContextValue {
   settings: GatewaySettings;
@@ -122,7 +130,11 @@ export function GatewaySettingsProvider({
   const [settings, setSettings] = useState<GatewaySettings>(() =>
     loadSettingsFromStorage(),
   );
+  const [pendingConnection, setPendingConnection] =
+    useState<PendingGatewayConnection | null>(null);
 
+  // Handle URL query parameters for gateway connection
+  // CVE-2026-25253 fix: Require user confirmation for external URLs
   useEffect(() => {
     if (window.top !== window.self) return;
 
@@ -132,21 +144,8 @@ export function GatewaySettingsProvider({
     const deviceToken = params.get("deviceToken");
     const scopesParam = params.get("scopes");
 
+    // Clean up URL parameters regardless of whether we apply them
     if (gatewayUrl || token || deviceToken || scopesParam) {
-      setSettings((prev) => {
-        const updated = {
-          ...prev,
-          url: gatewayUrl ?? prev.url,
-          token: token ?? prev.token,
-          deviceToken: deviceToken ?? prev.deviceToken,
-          scopes: scopesParam
-            ? scopesParam.split(",").map((s) => s.trim())
-            : prev.scopes,
-        };
-        saveSettingsToStorage(updated);
-        return updated;
-      });
-
       const nextParams = new URLSearchParams(window.location.search);
       nextParams.delete("gatewayUrl");
       nextParams.delete("token");
@@ -158,7 +157,95 @@ export function GatewaySettingsProvider({
         : window.location.pathname;
       window.history.replaceState({}, "", nextUrl);
     }
+
+    // If no gatewayUrl in params, only apply token/deviceToken/scopes to current settings
+    if (!gatewayUrl) {
+      if (token || deviceToken || scopesParam) {
+        setSettings((prev) => {
+          const updated = {
+            ...prev,
+            token: token ?? prev.token,
+            deviceToken: deviceToken ?? prev.deviceToken,
+            scopes: scopesParam
+              ? scopesParam.split(",").map((s) => s.trim())
+              : prev.scopes,
+          };
+          saveSettingsToStorage(updated);
+          return updated;
+        });
+      }
+      return;
+    }
+
+    // Validate URL format
+    if (!isValidGatewayUrl(gatewayUrl)) {
+      console.warn(
+        "[GatewaySettings] Invalid gateway URL format:",
+        gatewayUrl
+      );
+      return;
+    }
+
+    // Check if this URL requires confirmation
+    if (requiresConnectionConfirmation(gatewayUrl)) {
+      // Show confirmation dialog for external URLs
+      setPendingConnection({
+        url: gatewayUrl,
+        token: token ?? undefined,
+        deviceToken: deviceToken ?? undefined,
+        scopes: scopesParam
+          ? scopesParam.split(",").map((s) => s.trim())
+          : undefined,
+        source: "query-param",
+      });
+      return;
+    }
+
+    // Local URL - safe to auto-connect
+    setSettings((prev) => {
+      const updated = {
+        ...prev,
+        url: gatewayUrl,
+        token: token ?? prev.token,
+        deviceToken: deviceToken ?? prev.deviceToken,
+        scopes: scopesParam
+          ? scopesParam.split(",").map((s) => s.trim())
+          : prev.scopes,
+      };
+      saveSettingsToStorage(updated);
+      return updated;
+    });
   }, []);
+
+  const handleConfirmExternalConnection = useCallback(
+    (saveToStorage: boolean) => {
+      if (!pendingConnection) return;
+
+      setSettings((prev) => {
+        const updated = {
+          ...prev,
+          url: pendingConnection.url,
+          token: pendingConnection.token ?? prev.token,
+          deviceToken: pendingConnection.deviceToken ?? prev.deviceToken,
+          scopes: pendingConnection.scopes ?? prev.scopes,
+        };
+        if (saveToStorage) {
+          saveSettingsToStorage(updated);
+        }
+        return updated;
+      });
+      setPendingConnection(null);
+    },
+    [pendingConnection]
+  );
+
+  const handleCancelExternalConnection = useCallback(() => {
+    console.log(
+      "[GatewaySettings] User rejected external gateway connection:",
+      pendingConnection?.url
+    );
+    setPendingConnection(null);
+  }, [pendingConnection?.url]);
 
   const updateSettings = useCallback((partial: Partial<GatewaySettings>) => {
     setSettings((prev) => {
@@ -210,6 +297,11 @@ export function GatewaySettingsProvider({
   return (
     <GatewaySettingsContext.Provider value={value}>
       {children}
+      <ExternalGatewayConfirmDialog
+        pending={pendingConnection}
+        onConfirm={handleConfirmExternalConnection}
+        onCancel={handleCancelExternalConnection}
+      />
     </GatewaySettingsContext.Provider>
   );
 }
