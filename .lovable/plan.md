@@ -1,378 +1,262 @@
 
 
-# Comprehensive UX/UI Review: OpenClaw Mission Control
+# Phase 2: Mobile Experience Improvements
 
-This review evaluates the OpenClaw Mission Control dashboard against award-winning design standards, identifying strengths, critical issues, and actionable improvements for achieving exceptional user experience and performance.
-
----
-
-## Executive Summary
-
-The application demonstrates a **solid foundation** with an Apple-inspired aesthetic, comprehensive animation system, and thoughtful component architecture. However, there are **27 critical improvements** across 6 categories that would elevate this from "good" to "award-winning" status.
-
-| Category | Current Score | Target | Priority Fixes |
-|----------|---------------|--------|----------------|
-| Visual Design | 8/10 | 9.5/10 | 4 improvements |
-| Performance | 6/10 | 9/10 | 6 improvements |
-| Accessibility | 5/10 | 9/10 | 8 improvements |
-| Mobile Experience | 4/10 | 8/10 | 5 improvements |
-| Microinteractions | 7/10 | 9/10 | 2 improvements |
-| Information Architecture | 7/10 | 9/10 | 2 improvements |
+This plan implements three major mobile experience enhancements: a mobile navigation drawer for agents, a tab overflow menu for the 13 navigation tabs, and a mobile-first Kanban view with swipeable columns.
 
 ---
 
-## Part 1: Current Strengths
+## Overview
 
-### Design System Excellence
-- **Cohesive color palette** with semantic status colors (working, idle, offline, error)
-- **Role-based agent colors** (lead/specialist/integrator) create visual hierarchy
-- **Glassmorphism effects** with proper backdrop-blur implementation
-- **SF Pro font stack** aligns with Apple aesthetic goals
-
-### Animation Quality
-- **Framer Motion** properly integrated with spring physics
-- **Staggered animations** for list items avoid overwhelming users
-- **AnimatedCounter** provides delightful number transitions
-- **StatusIndicator** pulses communicate real-time status effectively
-
-### Component Architecture
-- **VirtualList** for large datasets (60+ items) prevents performance degradation
-- **Skeleton loaders** for loading states
-- **EmptyState** components with clear messaging
-- **Reusable motion primitives** (StaggerContainer, FadeIn, ScaleIn, SlideIn)
+| Component | Current State | Target State |
+|-----------|--------------|--------------|
+| Agent Sidebar | Hidden on tablet/mobile | Slide-out drawer accessible via hamburger menu |
+| Tab Navigation | 13 tabs causing horizontal overflow | Grouped tabs with "More" overflow dropdown |
+| Kanban Board | 5 columns, 1440px total width, horizontal scroll | Single column view with swipeable navigation |
 
 ---
 
-## Part 2: Critical Issues & Fixes
+## Implementation Details
 
-### 2.1 Performance Optimizations (Priority: HIGH)
+### 1. Update Breakpoint Hook
 
-#### Issue P1: Excessive Animation Overhead
-**Problem**: The session replay data indicated continuous scaling animations consuming CPU/GPU resources. The `App.css` applies transitions to ALL elements:
-```css
-* {
-  transition-property: background-color, border-color, color;
-  transition-duration: 200ms;
+**File**: `src/hooks/useBreakpoint.ts`
+
+Add "mobile" breakpoint for screens under 768px to work alongside the existing `useIsMobile` hook:
+
+```typescript
+type Breakpoint = "desktop" | "laptop" | "tablet" | "mobile";
+
+function getBreakpoint(): Breakpoint {
+  const w = window.innerWidth;
+  if (w >= 1280) return "desktop";
+  if (w >= 1024) return "laptop";
+  if (w >= 768) return "tablet";
+  return "mobile";
 }
 ```
 
-**Fix**:
-1. Remove the global `*` transition selector - it causes unnecessary repaints
-2. Apply transitions only to interactive elements (buttons, cards, links)
-3. Add `will-change: transform` only to elements that actually animate
+---
 
-```css
-/* Replace global transitions with targeted ones */
-button, a, .card, [role="button"] {
-  transition: background-color 200ms ease-out, 
-              border-color 200ms ease-out;
+### 2. Mobile Navigation Drawer
+
+**New File**: `src/components/dashboard/MobileAgentDrawer.tsx`
+
+Create a slide-out drawer using the existing Sheet component that contains the agent sidebar content:
+
+- Hamburger menu button in MetricsHeader (visible only on tablet/mobile)
+- Left-side Sheet containing AgentSidebar content
+- Shows agent status groups with search functionality
+- Closes on agent selection
+
+```text
++---------------------------+
+| [=] OpenClaw    (status)  |  <- Hamburger menu on left
++---------------------------+
+|                           |
+| +---------------------+   |
+| | Agent Drawer        |   |
+| | [Search...]         |   |
+| | WORKING             |   |
+| |   Agent 1           |   |
+| |   Agent 2           |   |
+| | IDLE                |   |
+| |   Agent 3           |   |
+| +---------------------+   |
+```
+
+**Changes to MetricsHeader**: Add hamburger button that opens the drawer, only visible on tablet/mobile breakpoints.
+
+---
+
+### 3. Tab Overflow Menu
+
+**File**: `src/components/dashboard/Dashboard.tsx`
+
+Restructure the 13 tabs into logical groups with a "More" overflow dropdown:
+
+| Primary Tabs (Always Visible) | Overflow Menu |
+|------------------------------|---------------|
+| Overview, Chat, Missions, Approvals | Sessions, Channels, Cron, Skills, Nodes, Config, Debug, Logs, Update |
+
+**Mobile Behavior**:
+- Show only 4 primary tabs as icons
+- "More" button opens dropdown with remaining tabs
+- Current tab highlighted even if in overflow
+
+**Desktop Behavior**:
+- Show all tabs normally (existing behavior)
+
+```text
+Mobile/Tablet View:
++-------+-------+-------+-------+-------+
+| Home  | Chat  | Tasks | Alert | More  |
++-------+-------+-------+-------+-------+
+                              \
+                               +------------------+
+                               | Sessions      5  |
+                               | Channels         |
+                               | Cron             |
+                               | Skills           |
+                               | Nodes            |
+                               | Config           |
+                               | Debug            |
+                               | Logs             |
+                               | Update           |
+                               +------------------+
+```
+
+**New File**: `src/components/dashboard/TabNavigation.tsx`
+
+Extract tab navigation logic into its own component with responsive behavior:
+
+```typescript
+interface TabNavigationProps {
+  currentTab: MainTab;
+  onTabChange: (tab: MainTab) => void;
+  badges: Record<string, number>; // For pending counts
+  breakpoint: Breakpoint;
 }
 ```
 
-#### Issue P2: AnimatedCounter Always Animates
-**Problem**: `AnimatedCounter` re-animates on every value change, even for minor updates. With multiple counters in MetricsHeader updating frequently, this creates jank.
+---
 
-**Fix**:
-1. Add a threshold for animation (e.g., only animate if change > 5%)
-2. Debounce rapid value updates
-3. Use `layoutDependency` to prevent unnecessary layout recalculations
+### 4. Mobile Kanban View
 
-#### Issue P3: Stagger Delay for Large Lists
-**Problem**: Skills panel conditionally disables stagger for 60+ items, but the threshold is arbitrary and the sync mode can cause visual jumps.
+**File**: `src/components/dashboard/MissionQueue.tsx`
 
-**Fix**:
-```typescript
-// Dynamically calculate stagger based on item count
-const staggerDelay = Math.max(0.01, 0.05 - (items.length * 0.0005));
-```
+Add mobile-first view with single column display and swipe navigation:
 
-#### Issue P4: Missing React.memo on Pure Components
-**Problem**: TaskCard, AgentCard, ActivityCard re-render on parent state changes even when their props haven't changed.
+**Key Changes**:
+1. Detect mobile breakpoint
+2. Show only one column at a time on mobile
+3. Add column navigation tabs at top
+4. Implement touch swipe gestures for column switching
+5. Keep full Kanban layout for tablet and above
 
-**Fix**:
-```typescript
-export const TaskCard = React.memo(function TaskCard({ task, agent, ... }) {
-  // component body
-});
-```
+**New File**: `src/components/dashboard/MobileKanbanView.tsx`
 
-#### Issue P5: ConnectionPulse Continuous Animation
-**Problem**: When connected, ConnectionPulse runs infinite animations even when off-screen, wasting resources.
+Dedicated mobile component with:
+- Tab bar showing all 5 column labels
+- Active column indicator
+- Swipe gesture support using framer-motion's drag
+- Full-width column cards
 
-**Fix**:
-1. Use Intersection Observer to pause animations when not visible
-2. Add `animationPlayState: paused` when tab is not active
-
-#### Issue P6: useDeferredValue Not Optimal
-**Problem**: Skills panel uses `useDeferredValue` for search, but doesn't use `useMemo` for the filtered results, negating the benefit.
-
-**Fix**:
-```typescript
-const filteredSkills = useMemo(() => 
-  skills.filter(skill => /* ... */),
-  [skills, deferredSearch, selectedCategory]
-);
+```text
+Mobile Kanban View:
++-----------------------------------+
+| Inbox | Assigned | In Prog | ...  |  <- Column tabs
++-----------------------------------+
+| +-------------------------------+ |
+| |  Task Card 1                  | |
+| +-------------------------------+ |
+| |  Task Card 2                  | |
+| +-------------------------------+ |
+| |  Task Card 3                  | |
+| +-------------------------------+ |
+| +-------------------------------+ |
+| |  + Add new task...            | |
+| +-------------------------------+ |
++-----------------------------------+
+     <- Swipe ->  (gesture hints)
 ```
 
 ---
 
-### 2.2 Accessibility Improvements (Priority: HIGH)
+### 5. Touch Target Improvements
 
-#### Issue A1: Insufficient ARIA Labels
-**Problem**: Only 14 files have aria-label usage. Many interactive elements lack proper labels:
-- Skill toggle switches have no aria-label
-- Kanban column headers aren't connected to their content
-- Activity filter tabs lack aria-selected
+**File**: `src/index.css`
 
-**Fix**: Add comprehensive ARIA attributes:
-```tsx
-<Switch
-  aria-label={`${skill.enabled ? 'Disable' : 'Enable'} ${skill.name}`}
-  aria-describedby={`skill-desc-${skill.id}`}
-/>
-```
+Add utility class for minimum touch targets:
 
-#### Issue A2: Focus Management
-**Problem**: Tab key navigation doesn't follow logical order in the main dashboard. The 13 tabs wrap incorrectly.
-
-**Fix**:
-1. Add `focus-visible` styles for keyboard users
-2. Implement focus trap in modal dialogs
-3. Return focus to trigger element when closing dialogs
-
-#### Issue A3: Color Contrast Issues
-**Problem**: `text-muted-foreground` in dark mode may not meet WCAG AA (4.5:1 ratio).
-
-**Fix**: Increase muted-foreground saturation:
 ```css
---muted-foreground: 220 10% 60%; /* Increase from 55% to 60% in dark */
-```
-
-#### Issue A4: Screen Reader Announcements
-**Problem**: Real-time updates (new approvals, connection status) aren't announced.
-
-**Fix**: Add live regions:
-```tsx
-<div aria-live="polite" aria-atomic="true" className="sr-only">
-  {pendingApprovals > 0 && `${pendingApprovals} pending approvals`}
-</div>
-```
-
-#### Issue A5: Reduced Motion Not Fully Honored
-**Problem**: CSS uses `prefers-reduced-motion`, but Framer Motion animations continue. Only ActivityFeed uses `useReducedMotion`.
-
-**Fix**: Apply globally:
-```typescript
-// In App.tsx or a motion context
-const reduceMotion = useReducedMotion();
-// Pass to motion components or use MotionConfig
-<MotionConfig reducedMotion="user">
-  {children}
-</MotionConfig>
-```
-
-#### Issue A6: Keyboard Navigation for Kanban
-**Problem**: Drag-and-drop is mouse-only. KeyboardSensor is configured but not fully tested.
-
-**Fix**: Add keyboard shortcuts and visual indicators:
-- Space to pick up
-- Arrow keys to move
-- Enter to drop
-- Escape to cancel
-
-#### Issue A7: Missing Skip Links
-**Problem**: No way to skip to main content past the header and sidebar.
-
-**Fix**:
-```tsx
-<a href="#main-content" className="sr-only focus:not-sr-only focus:absolute ...">
-  Skip to main content
-</a>
-```
-
-#### Issue A8: Form Error Announcements
-**Problem**: GatewaySettingsDialog validation errors aren't announced to screen readers.
-
-**Fix**: Use `aria-invalid` and `aria-describedby` for error messages.
-
----
-
-### 2.3 Mobile Experience (Priority: MEDIUM)
-
-#### Issue M1: Sidebar Hidden on Tablet
-**Problem**: `showSidebar = breakpoint !== "tablet"` completely hides the agent list on tablets, with no way to access it.
-
-**Fix**:
-1. Implement a slide-out drawer for tablet/mobile
-2. Add a hamburger menu trigger in the header
-3. Use the existing Sheet component for mobile nav
-
-#### Issue M2: Tab Bar Overflow
-**Problem**: 13 tabs in a single row causes horizontal scroll on smaller screens. This is poor UX.
-
-**Fix**:
-1. Collapse tabs into a dropdown on mobile
-2. Use a "More" overflow menu for less-used tabs
-3. Group related tabs (e.g., Debug/Logs/Config under "Developer")
-
-#### Issue M3: Kanban Unusable on Mobile
-**Problem**: 5 columns at 288px each (1440px total) doesn't fit. Horizontal scroll is the only option.
-
-**Fix**:
-1. Stack columns vertically on mobile
-2. Add swipe gestures to navigate between columns
-3. Show one column at a time with tab navigation
-
-#### Issue M4: Touch Targets Too Small
-**Problem**: Several buttons are below 44x44px (Apple's minimum touch target).
-
-**Fix**: Ensure all interactive elements meet minimum size:
-```css
-.touchable {
+.touch-target {
   min-height: 44px;
   min-width: 44px;
 }
+
+@media (pointer: coarse) {
+  button, [role="button"], a {
+    min-height: 44px;
+  }
+}
 ```
 
-#### Issue M5: No Mobile Header Optimization
-**Problem**: MetricsHeader shows all metrics, causing cramping on mobile.
-
-**Fix**:
-1. Show only connection status on mobile
-2. Move metrics to a collapsible section or Overview tab
-3. Reduce logo size for mobile
+**Apply to**:
+- All TabsTrigger elements
+- QuickAddTask input
+- TaskCard action buttons
+- Navigation elements
 
 ---
 
-### 2.4 Visual Design Refinements (Priority: MEDIUM)
+### 6. MetricsHeader Mobile Optimization
 
-#### Issue V1: Inconsistent Spacing
-**Problem**: Some components use `p-3`, others `p-4`, without clear system.
+**File**: `src/components/dashboard/MetricsHeader.tsx`
 
-**Fix**: Establish spacing scale:
-```
-- Compact: p-2 (8px)
-- Default: p-3 (12px)  
-- Comfortable: p-4 (16px)
-- Spacious: p-6 (24px)
-```
-
-#### Issue V2: NotFound Page Lacks Polish
-**Problem**: Basic 404 page doesn't match the premium feel of the rest of the app.
-
-**Fix**:
-1. Add branded illustration or the 🦞 mascot
-2. Include suggested navigation links
-3. Add subtle animation
-
-#### Issue V3: Empty State Consistency
-**Problem**: Different panels have different empty state designs.
-
-**Fix**: Standardize on the `EmptyState` component with consistent illustration style.
-
-#### Issue V4: Badge Overload
-**Problem**: Too many badges (role, priority, status, count) create visual noise.
-
-**Fix**: Use color-only indicators where possible, reserve badges for interactive/important items.
+Simplify header on mobile:
+- Hide metric pills on mobile (already partially implemented)
+- Show only logo, connection status, and essential controls
+- Add hamburger menu for agent drawer
+- Reduce padding and logo size
 
 ---
 
-### 2.5 Information Architecture (Priority: MEDIUM)
+## File Summary
 
-#### Issue I1: Tab Overload
-**Problem**: 13 tabs is overwhelming. Users experience decision paralysis.
-
-**Fix**: Group tabs into categories:
-```
-Primary: Overview | Chat | Missions | Approvals
-Monitor: Sessions | Logs | Nodes  
-Configure: Skills | Channels | Cron | Config
-Advanced: Debug | Update
-```
-
-#### Issue I2: Missing Breadcrumbs on Dashboard
-**Problem**: Agent detail page has breadcrumbs, but main dashboard doesn't show context.
-
-**Fix**: Add subtle location indicator or page title.
+| File | Action | Description |
+|------|--------|-------------|
+| `src/hooks/useBreakpoint.ts` | Modify | Add "mobile" breakpoint |
+| `src/components/dashboard/MobileAgentDrawer.tsx` | Create | Agent drawer using Sheet |
+| `src/components/dashboard/TabNavigation.tsx` | Create | Responsive tab navigation |
+| `src/components/dashboard/MobileKanbanView.tsx` | Create | Mobile-first Kanban |
+| `src/components/dashboard/MissionQueue.tsx` | Modify | Render mobile or desktop view |
+| `src/components/dashboard/MetricsHeader.tsx` | Modify | Add hamburger, mobile optimization |
+| `src/components/dashboard/Dashboard.tsx` | Modify | Use new TabNavigation, integrate drawer |
+| `src/index.css` | Modify | Touch target utilities |
 
 ---
 
-### 2.6 Microinteraction Polish (Priority: LOW)
+## Technical Considerations
 
-#### Issue MI1: Delete Confirmation
-**Problem**: Task deletion shows undo toast, but no confirmation step for irreversible actions.
+### Swipe Gesture Implementation
 
-**Fix**: Add confirmation dialog for destructive actions with clear consequences.
+Using Framer Motion's drag gesture:
 
-#### Issue MI2: Approval Urgency Feedback
-**Problem**: Urgent approvals don't visually stand out enough.
-
-**Fix**:
-1. Add subtle pulsing animation to urgent badges
-2. Consider sound notification option
-3. Desktop push notification for high-priority approvals
-
----
-
-## Part 3: Implementation Priority Matrix
-
-### Phase 1: Performance & Accessibility (Week 1) ✅ COMPLETED
-| Task | Effort | Impact | Status |
-|------|--------|--------|--------|
-| Remove global * transition | Low | High | ✅ Done |
-| Add React.memo to card components | Medium | High | ✅ Done |
-| Add ARIA labels to all interactive elements | Medium | High | ✅ Done |
-| Implement reduced motion globally | Low | Medium | ✅ Done |
-| Fix color contrast issues | Low | Medium | ✅ Done |
-
-### Phase 2: Mobile Experience (Week 2)
-| Task | Effort | Impact |
-|------|--------|--------|
-| Create mobile navigation drawer | High | High |
-| Implement tab overflow menu | Medium | High |
-| Add mobile-first Kanban view | High | High |
-| Increase touch targets | Low | Medium |
-
-### Phase 3: Polish & Refinement (Week 3)
-| Task | Effort | Impact |
-|------|--------|--------|
-| Redesign tab architecture | Medium | High |
-| Standardize empty states | Low | Medium |
-| Upgrade NotFound page | Low | Low |
-| Add loading state consistency | Medium | Medium |
-
----
-
-## Part 4: Technical Recommendations
-
-### Performance Budget
-- **First Contentful Paint (FCP)**: Target < 1.2s
-- **Largest Contentful Paint (LCP)**: Target < 2.0s
-- **Cumulative Layout Shift (CLS)**: Target < 0.1
-- **Bundle size**: Add code splitting for each tab panel
-
-### Code Splitting Strategy
 ```typescript
-const MissionQueue = lazy(() => import('./dashboard/MissionQueue'));
-const SkillsPanel = lazy(() => import('./dashboard/SkillsPanel'));
-// ... other panels
+<motion.div
+  drag="x"
+  dragConstraints={{ left: 0, right: 0 }}
+  dragElastic={0.2}
+  onDragEnd={(_, info) => {
+    if (info.offset.x > 100) navigateColumn(-1);
+    else if (info.offset.x < -100) navigateColumn(1);
+  }}
+>
+  {/* Column content */}
+</motion.div>
 ```
 
-### Animation Performance Guidelines
-1. Only animate `transform` and `opacity`
-2. Use `will-change` sparingly and remove after animation
-3. Pause off-screen animations
-4. Reduce motion complexity for lists > 20 items
+### Drag-and-Drop on Mobile
+
+The existing @dnd-kit implementation works with touch events. The `PointerSensor` with `activationConstraint: { distance: 8 }` handles both mouse and touch. No changes needed for drag functionality.
+
+### State Persistence
+
+- Current column selection stored in component state
+- Tab selection synced with URL params (existing behavior)
+- Drawer open state managed locally
 
 ---
 
-## Conclusion
+## Testing Checklist
 
-OpenClaw Mission Control has a strong design foundation with excellent component architecture. The primary blockers to award-winning status are:
-
-1. **Performance**: Global transitions and excessive animations
-2. **Accessibility**: Incomplete ARIA implementation
-3. **Mobile**: Inadequate responsive design
-
-Implementing Phase 1 fixes will have the highest ROI, immediately improving performance and making the app usable for a broader audience. Phase 2 addresses the mobile experience gap that could lose a significant user segment. Phase 3 adds the polish that distinguishes great products from good ones.
+After implementation, verify:
+1. Hamburger menu appears on tablet/mobile and opens agent drawer
+2. Tab overflow menu shows on mobile with correct grouping
+3. Kanban columns swipe smoothly on touch devices
+4. Touch targets meet 44px minimum
+5. All existing keyboard navigation still works
+6. Animations respect prefers-reduced-motion
+7. Screen reader announces drawer open/close
 
