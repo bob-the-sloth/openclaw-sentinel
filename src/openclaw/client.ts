@@ -38,6 +38,8 @@ export class OpenClawClient {
   private lastSeq: number | null = null;
   private connectSent = false;
   private connectFallbackTimer: number | null = null;
+  private lastTickTime: number | null = null;
+  private stateVersions: Record<string, number> = {};
 
   constructor(options: OpenClawClientOptions) {
     this.options = options;
@@ -188,6 +190,11 @@ export class OpenClawClient {
       this.lastSeq = event.seq;
     }
 
+    // Track stateVersion for delta sync
+    if (event.stateVersion) {
+      this.stateVersions = { ...this.stateVersions, ...event.stateVersion };
+    }
+
     if (event.event === "connect.challenge" && !this.connectSent) {
       if (this.connectFallbackTimer) {
         window.clearTimeout(this.connectFallbackTimer);
@@ -195,6 +202,13 @@ export class OpenClawClient {
       }
       await this.sendConnect(event.payload as { nonce?: string; ts?: number });
       return;
+    }
+
+    // Handle tick events for connection health monitoring
+    if (event.event === "tick") {
+      this.lastTickTime = Date.now();
+      // Tick events may contain lightweight state updates
+      // The event will still be dispatched to handlers below
     }
 
     if (event.event === "hello-ok") {

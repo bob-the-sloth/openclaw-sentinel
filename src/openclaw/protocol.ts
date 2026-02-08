@@ -197,7 +197,10 @@ export type GatewayEventName =
   | "session.end"
   | "skill.updated"
   | "exec.approval.requested"
-  | "shutdown";
+  | "exec.approval.resolved"
+  | "shutdown"
+  | "error"
+  | "warn";
 
 export interface ConnectParams {
   role: "operator" | "agent" | "node";
