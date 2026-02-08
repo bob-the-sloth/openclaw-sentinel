@@ -33,7 +33,8 @@ import {
 } from "@/openclaw/store";
 import type { TaskStatus, Task } from "@/types/openclaw";
 import { useGatewaySettings } from "@/contexts/GatewaySettingsContext";
-import type { LogEntry } from "@/types/logs";
+import type { LogEntry, LogLevel } from "@/types/logs";
+import type { ChannelInfo, CronJob, CronRun, UpdateReport } from "@/types/control-ui";
 
 export interface OpenClawActions {
   refreshAll: () => Promise<void>;
@@ -144,6 +145,10 @@ function asRecordArray(value: unknown): JsonRecord[] {
   return value.filter(
     (item): item is JsonRecord => Boolean(item) && typeof item === "object",
   );
+}
+
+function isLogLevel(value: unknown): value is LogLevel {
+  return value === 'trace' || value === 'debug' || value === 'info' || value === 'warn' || value === 'error';
 }
 
 function isMethodMissingError(message: string): boolean {
@@ -262,9 +267,12 @@ type RefreshDomainResult<T> =
   | {
       ok: true;
       payload: T;
+      warning?: undefined;
+      error?: undefined;
     }
   | {
       ok: false;
+      payload?: undefined;
       warning: string;
       error: GatewayErrorDetails;
     };
@@ -420,8 +428,9 @@ export function useOpenClawClient(): OpenClawActions {
         if (event.event === "chat") {
           const payload = asRecord(event.payload);
           const session = asRecord(payload.session);
-          const sessionKey =
+          const sessionKeyValue =
             payload.sessionKey ?? session.key ?? payload.sessionId;
+          const sessionKey = typeof sessionKeyValue === 'string' ? sessionKeyValue : null;
           if (sessionKey) {
             const message = mapChatMessage(asRecord(payload.message ?? payload));
             const existing = nextState.chatBySession[sessionKey] ?? [];
@@ -431,16 +440,16 @@ export function useOpenClawClient(): OpenClawActions {
                 ...nextState.chatBySession,
                 [sessionKey]: [...existing, message].slice(-500),
               },
-              sessions: nextState.sessions.map((session) =>
-                session.sessionKey === sessionKey
+              sessions: nextState.sessions.map((s) =>
+                s.sessionKey === sessionKey
                   ? {
-                      ...session,
+                      ...s,
                       transcript: [
-                        ...(session.transcript ?? []),
+                        ...(s.transcript ?? []),
                         message,
                       ].slice(-500),
                     }
-                  : session,
+                  : s,
               ),
             };
           }
@@ -454,7 +463,7 @@ export function useOpenClawClient(): OpenClawActions {
             missions: mergeById(
               nextState.missions,
               [mission],
-              (next, existing) => mapMission(next, existing),
+              (next, existing) => mapMission(next as unknown as JsonRecord, existing),
             ),
           };
         }
@@ -476,7 +485,7 @@ export function useOpenClawClient(): OpenClawActions {
               nextState = {
                 ...nextState,
                 agents: mergeById(nextState.agents, updates, (next, existing) =>
-                  mapAgent(next, existing),
+                  mapAgent(next as unknown as JsonRecord, existing),
                 ),
               };
             }
@@ -512,7 +521,7 @@ export function useOpenClawClient(): OpenClawActions {
             sessions: mergeById(
               nextState.sessions,
               [session],
-              (next, existing) => mapSession(next, existing),
+              (next, existing) => mapSession(next as unknown as JsonRecord, existing),
             ),
           };
         }
@@ -540,7 +549,7 @@ export function useOpenClawClient(): OpenClawActions {
             skills: mergeById(
               nextState.skills,
               [updatedSkill],
-              (next, existing) => mapSkill(next, existing),
+              (next, existing) => mapSkill(next as unknown as JsonRecord, existing),
             ),
           };
         }
@@ -561,16 +570,18 @@ export function useOpenClawClient(): OpenClawActions {
         if (event.event === "logs.line") {
           const payload = asRecord(event.payload);
           const entry: LogEntry = {
-            id:
-              payload?.id ?? `log-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-            ts: payload?.ts ?? new Date().toISOString(),
-            level: payload?.level ?? "info",
-            source: payload?.source ?? "gateway",
-            message:
+            id: String(
+              payload?.id ?? `log-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+            ),
+            ts: String(payload?.ts ?? new Date().toISOString()),
+            level: isLogLevel(payload?.level) ? payload.level : "info",
+            source: String(payload?.source ?? "gateway"),
+            message: String(
               payload?.message ??
               (typeof payload === "string"
                 ? payload
-                : JSON.stringify(payload ?? {})),
+                : JSON.stringify(payload ?? {}))
+            ),
             metadata: payload,
           };
           nextState = {
@@ -584,15 +595,16 @@ export function useOpenClawClient(): OpenClawActions {
 
         if (event.event === "update.done") {
           const payload = asRecord(event.payload);
-          const report = {
-            id: payload?.id ?? `update-${Date.now()}`,
-            mode: payload?.mode ?? "package",
+          const modeValue = payload?.mode;
+          const report: UpdateReport = {
+            id: String(payload?.id ?? `update-${Date.now()}`),
+            mode: modeValue === 'package' || modeValue === 'git' ? modeValue : 'package',
             status: payload?.ok ? "ok" : "error",
-            startedAt: payload?.startedAt ?? new Date().toISOString(),
-            completedAt: payload?.completedAt ?? new Date().toISOString(),
-            output: payload?.output ?? "",
+            startedAt: String(payload?.startedAt ?? new Date().toISOString()),
+            completedAt: String(payload?.completedAt ?? new Date().toISOString()),
+            output: String(payload?.output ?? ""),
             restartRequired: Boolean(payload?.restartRequired),
-          } as const;
+          };
 
           nextState = {
             ...nextState,
@@ -728,7 +740,7 @@ export function useOpenClawClient(): OpenClawActions {
       if (hello.snapshot?.health) {
         OpenClawStore.setState((prev) => ({
           systemStatus: mapSystemStatus(
-            hello.snapshot?.health,
+            asRecord(hello.snapshot?.health),
             prev.systemStatus,
           ),
         }));
@@ -750,7 +762,7 @@ export function useOpenClawClient(): OpenClawActions {
                   ),
                 )
                 .map((item) => mapAgent(item)),
-              (next, existing) => mapAgent(next, existing),
+              (next, existing) => mapAgent(next as unknown as JsonRecord, existing),
             ),
           }));
         }
@@ -830,7 +842,7 @@ export function useOpenClawClient(): OpenClawActions {
         );
         OpenClawStore.setState((prev) => ({
           sessions: mergeById(prev.sessions, mappedSessions, (next, existing) =>
-            mapSession(next, existing),
+            mapSession(next as unknown as JsonRecord, existing),
           ),
           selectedSessionKey:
             prev.selectedSessionKey ?? mappedSessions[0]?.sessionKey,
@@ -866,7 +878,7 @@ export function useOpenClawClient(): OpenClawActions {
         );
         OpenClawStore.setState((prev) => ({
           skills: mergeById(prev.skills, mappedSkills, (next, existing) =>
-            mapSkill(next, existing),
+            mapSkill(next as unknown as JsonRecord, existing),
           ),
         }));
       }
@@ -972,10 +984,10 @@ export function useOpenClawClient(): OpenClawActions {
         channels: {
           ...prev.channels,
           list: Array.isArray(channelsResult.payload)
-            ? (channelsResult.payload as JsonRecord[])
-            : (asRecord(channelsResult.payload).channels as JsonRecord[]) ?? [],
+            ? (channelsResult.payload as ChannelInfo[])
+            : ((asRecord(channelsResult.payload).channels as ChannelInfo[]) ?? []),
         },
-      }));
+      }) as Partial<import("@/openclaw/store").OpenClawState>);
     }
 
     const cronResult = await refreshDomain("cron", () => client.call("cron.list"));
@@ -984,13 +996,13 @@ export function useOpenClawClient(): OpenClawActions {
         cron: {
           ...prev.cron,
           jobs: Array.isArray(cronResult.payload)
-            ? (cronResult.payload as JsonRecord[])
-            : (asRecord(cronResult.payload).jobs as JsonRecord[]) ?? [],
+            ? (cronResult.payload as CronJob[])
+            : ((asRecord(cronResult.payload).jobs as CronJob[]) ?? []),
           runs: Array.isArray(asRecord(cronResult.payload).runs)
-            ? ((asRecord(cronResult.payload).runs as JsonRecord[]) ?? [])
+            ? ((asRecord(cronResult.payload).runs as CronRun[]) ?? [])
             : prev.cron.runs,
         },
-      }));
+      }) as Partial<import("@/openclaw/store").OpenClawState>);
     }
 
     const configResult = await refreshDomain("config", () =>
@@ -1032,13 +1044,14 @@ export function useOpenClawClient(): OpenClawActions {
       client.call("exec.approvals.policy.get"),
     );
     if (approvalPolicyResult.ok) {
+      const policyPayload = asRecord(approvalPolicyResult.payload);
+      const policyData = asRecord(policyPayload.policy ?? approvalPolicyResult.payload);
       OpenClawStore.setState((prev) => ({
         approvalPolicy: {
           ...prev.approvalPolicy,
-          ...(asRecord(approvalPolicyResult.payload).policy ??
-            (approvalPolicyResult.payload as Record<string, unknown>)),
+          ...policyData,
         },
-      }));
+      }) as Partial<import("@/openclaw/store").OpenClawState>);
     }
 
     const approvalAllowlistResult = await refreshDomain(
@@ -1269,7 +1282,7 @@ export function useOpenClawClient(): OpenClawActions {
             });
             OpenClawStore.setState((prev) => ({
               missions: mergeById(prev.missions, [mission], (next, existing) =>
-                mapMission(next, existing),
+                mapMission(next as unknown as JsonRecord, existing),
               ),
             }));
             return;
@@ -1295,7 +1308,7 @@ export function useOpenClawClient(): OpenClawActions {
             });
             OpenClawStore.setState((prev) => ({
               missions: mergeById(prev.missions, [mission], (next, existing) =>
-                mapMission(next, existing),
+                mapMission(next as unknown as JsonRecord, existing),
               ),
             }));
             return;
@@ -1683,10 +1696,10 @@ export function useOpenClawClient(): OpenClawActions {
     OpenClawStore.setState((prev) => ({
       cron: {
         ...prev.cron,
-        jobs,
-        runs,
+        jobs: jobs as CronJob[],
+        runs: runs as CronRun[],
       },
-    }));
+    }) as Partial<import("@/openclaw/store").OpenClawState>);
   }, [guardAction, toast]);
 
   const createCronJob = useCallback(

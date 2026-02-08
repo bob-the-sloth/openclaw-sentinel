@@ -74,8 +74,6 @@ export function GatewaySettingsDialog() {
 
   const validateField = useCallback(
     (field: string, value: string | number | string[]): string | undefined => {
-      const numValue = typeof value === "string" ? parseFloat(value) : value;
-
       switch (field) {
         case "url":
           if (!VALIDATION_RULES.url.test(value as string)) {
@@ -97,38 +95,44 @@ export function GatewaySettingsDialog() {
           break;
         }
         case "maxAttempts": {
+          const numValue = typeof value === "number" ? value : parseFloat(String(value));
           const { min, max } = VALIDATION_RULES.reconnect.maxAttempts;
-          if (numValue < min || numValue > max)
+          if (isNaN(numValue) || numValue < min || numValue > max)
             return `Must be between ${min} and ${max}`;
           break;
         }
         case "baseDelay": {
+          const numValue = typeof value === "number" ? value : parseFloat(String(value));
           const { min, max } = VALIDATION_RULES.reconnect.baseDelay;
-          if (numValue < min || numValue > max)
+          if (isNaN(numValue) || numValue < min || numValue > max)
             return `Must be between ${min} and ${max}ms`;
           break;
         }
         case "maxDelay": {
+          const numValue = typeof value === "number" ? value : parseFloat(String(value));
           const { min, max } = VALIDATION_RULES.reconnect.maxDelay;
-          if (numValue < min || numValue > max)
+          if (isNaN(numValue) || numValue < min || numValue > max)
             return `Must be between ${min} and ${max}ms`;
           break;
         }
         case "backoffMultiplier": {
+          const numValue = typeof value === "number" ? value : parseFloat(String(value));
           const { min, max } = VALIDATION_RULES.reconnect.backoffMultiplier;
-          if (numValue < min || numValue > max)
+          if (isNaN(numValue) || numValue < min || numValue > max)
             return `Must be between ${min} and ${max}`;
           break;
         }
         case "heartbeatInterval": {
+          const numValue = typeof value === "number" ? value : parseFloat(String(value));
           const { min, max } = VALIDATION_RULES.heartbeat.interval;
-          if (numValue < min || numValue > max)
+          if (isNaN(numValue) || numValue < min || numValue > max)
             return `Must be between ${min / 1000}s and ${max / 1000}s`;
           break;
         }
         case "heartbeatTimeout": {
+          const numValue = typeof value === "number" ? value : parseFloat(String(value));
           const { min, max } = VALIDATION_RULES.heartbeat.timeout;
-          if (numValue < min || numValue > max)
+          if (isNaN(numValue) || numValue < min || numValue > max)
             return `Must be between ${min / 1000}s and ${max / 1000}s`;
           break;
         }
@@ -226,8 +230,8 @@ export function GatewaySettingsDialog() {
         connectReject = reject;
       });
 
-      let handshakeTimeout: ReturnType<typeof setTimeout> | null = null;
-      let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+      let handshakeTimeout: number | null = null;
+      let fallbackTimer: number | null = null;
 
       socket.onopen = async () => {
         try {
@@ -249,8 +253,24 @@ export function GatewaySettingsDialog() {
             }
           })();
 
-          // Prepare connect params
-          const connectParams = {
+          // Prepare connect params with properly typed device object
+          const connectParams: {
+            role: string;
+            scopes: string[];
+            auth: { token?: string; password?: string };
+            device: {
+              id: string;
+              publicKey: string;
+              nonce?: string;
+              signedAt?: number;
+              signature?: string;
+            };
+            client: typeof GATEWAY_DEFAULTS.client & { instanceId: string; displayName: string };
+            minProtocol: number;
+            maxProtocol: number;
+            locale: string;
+            userAgent: string;
+          } = {
             role: "operator",
             scopes: formData.scopes || [
               "operator.read",
@@ -293,7 +313,7 @@ export function GatewaySettingsDialog() {
           }
 
           // Wait for response (or challenge for remote)
-          handshakeTimeout = setTimeout(() => {
+          handshakeTimeout = window.setTimeout(() => {
             connectReject(new Error("Handshake timeout"));
           }, 15000);
 

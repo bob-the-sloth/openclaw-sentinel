@@ -112,21 +112,24 @@ function deriveAgentStatus(payload: JsonRecord, existing?: Agent): Agent["status
 
 export function mapAgent(payload: JsonRecord, existing?: Agent): Agent {
   const identity = payload?.identity as JsonRecord | undefined;
-  const id =
+  const id = String(
     payload?.id ??
     payload?.agentId ??
     payload?.instanceId ??
     existing?.id ??
-    `agent-${Math.random()}`;
-  const displayName =
+    `agent-${Math.random()}`
+  );
+  const displayName = String(
     payload?.displayName ??
     payload?.name ??
     payload?.host ??
-    identity?.name;
-  const nextIdentity = existing?.identity ?? {
-    name: displayName ?? id,
-    emoji: payload?.emoji ?? identity?.emoji ?? "🤖",
-    vibe: payload?.vibe ?? identity?.vibe ?? "OpenClaw agent",
+    identity?.name ??
+    id
+  );
+  const nextIdentity: Agent["identity"] = existing?.identity ?? {
+    name: displayName,
+    emoji: String(payload?.emoji ?? identity?.emoji ?? "🤖"),
+    vibe: String(payload?.vibe ?? identity?.vibe ?? "OpenClaw agent"),
   };
 
   return {
@@ -138,12 +141,12 @@ export function mapAgent(payload: JsonRecord, existing?: Agent): Agent {
         ? "LEAD"
         : (existing?.role ?? "SPC"),
     status: deriveAgentStatus(payload, existing),
-    soul: payload?.soul ?? existing?.soul,
-    memory: payload?.memory ?? existing?.memory,
-    workspace: payload?.workspace ?? existing?.workspace ?? `/agents/${id}`,
-    activeSessions: payload?.activeSessions ?? existing?.activeSessions ?? 0,
-    totalTokens: payload?.totalTokens ?? existing?.totalTokens ?? 0,
-    skills: payload?.skills ?? existing?.skills ?? [],
+    soul: (payload?.soul as Agent["soul"]) ?? existing?.soul,
+    memory: (payload?.memory as Agent["memory"]) ?? existing?.memory,
+    workspace: String(payload?.workspace ?? existing?.workspace ?? `/agents/${id}`),
+    activeSessions: Number(payload?.activeSessions ?? existing?.activeSessions ?? 0),
+    totalTokens: Number(payload?.totalTokens ?? existing?.totalTokens ?? 0),
+    skills: (payload?.skills as string[]) ?? existing?.skills ?? [],
     createdAt: ensureDate(payload?.createdAt ?? existing?.createdAt),
     lastActive: ensureDate(
       payload?.lastActive ?? payload?.updatedAt ?? existing?.lastActive,
@@ -188,32 +191,46 @@ export function mapAgentFromConfig(
 }
 
 export function mapSession(payload: JsonRecord, existing?: Session): Session {
-  const id =
+  const id = String(
     payload?.id ??
     payload?.sessionId ??
     existing?.id ??
-    `session-${Math.random()}`;
+    `session-${Math.random()}`
+  );
+  const keyValue = payload?.key;
+  const keyStr = typeof keyValue === 'string' ? keyValue : '';
+  
   return {
     id,
-    sessionKey:
-      payload?.sessionKey ?? payload?.key ?? existing?.sessionKey ?? id,
-    agentId:
+    sessionKey: String(
+      payload?.sessionKey ?? payload?.key ?? existing?.sessionKey ?? id
+    ),
+    agentId: String(
       payload?.agentId ??
       payload?.agent ??
-      extractAgentIdFromKey(payload?.key ?? "") ??
+      extractAgentIdFromKey(keyStr) ??
       existing?.agentId ??
-      "agent-unknown",
+      "agent-unknown"
+    ),
     origin: validateOrigin(payload?.origin) ?? existing?.origin,
-    status: payload?.status ?? existing?.status ?? "idle",
-    transcript: payload?.transcript ?? existing?.transcript ?? [],
-    tokensUsed:
-      payload?.tokensUsed ?? payload?.totalTokens ?? existing?.tokensUsed ?? 0,
+    status: validateSessionStatus(payload?.status) ?? existing?.status ?? "idle",
+    transcript: (payload?.transcript as Session["transcript"]) ?? existing?.transcript ?? [],
+    tokensUsed: Number(
+      payload?.tokensUsed ?? payload?.totalTokens ?? existing?.tokensUsed ?? 0
+    ),
     createdAt: ensureDate(payload?.createdAt ?? existing?.createdAt),
     updatedAt: ensureDate(
       payload?.updatedAt ?? payload?.lastActive ?? existing?.updatedAt,
     ),
-    metadata: payload?.metadata ?? existing?.metadata,
+    metadata: (payload?.metadata as Record<string, unknown>) ?? existing?.metadata,
   };
+}
+
+function validateSessionStatus(value: unknown): Session["status"] | undefined {
+  if (value === "active" || value === "idle" || value === "closed") {
+    return value;
+  }
+  return undefined;
 }
 
 export function mapSkill(payload: JsonRecord, existing?: Skill): Skill {
@@ -233,26 +250,28 @@ export function mapSkill(payload: JsonRecord, existing?: Skill): Skill {
   );
 
   return {
-    id:
+    id: String(
       payload?.skillKey ??
       payload?.id ??
       existing?.id ??
       payload?.name ??
-      `skill-${Math.random()}`,
-    skillKey: payload?.skillKey ?? existing?.skillKey,
-    name:
-      payload?.name ?? payload?.skillKey ?? existing?.name ?? "Unknown Skill",
-    description: payload?.description ?? existing?.description ?? "",
-    enabled,
-    disabled,
-    eligible: payload?.eligible ?? existing?.eligible,
-    source: payload?.source ?? existing?.source,
+      `skill-${Math.random()}`
+    ),
+    skillKey: payload?.skillKey != null ? String(payload.skillKey) : existing?.skillKey,
+    name: String(
+      payload?.name ?? payload?.skillKey ?? existing?.name ?? "Unknown Skill"
+    ),
+    description: String(payload?.description ?? existing?.description ?? ""),
+    enabled: Boolean(enabled),
+    disabled: disabled != null ? Boolean(disabled) : undefined,
+    eligible: payload?.eligible != null ? Boolean(payload.eligible) : existing?.eligible,
+    source: payload?.source != null ? String(payload.source) : existing?.source,
     category: mapSkillCategory(payload?.category, existing?.category),
     requirements,
-    icon: payload?.icon ?? payload?.emoji ?? existing?.icon ?? "✨",
-    version: payload?.version ?? existing?.version ?? "0.0.0",
-    author: payload?.author ?? existing?.author ?? "OpenClaw",
-    configuredKeys: payload?.configuredKeys ?? existing?.configuredKeys,
+    icon: String(payload?.icon ?? payload?.emoji ?? existing?.icon ?? "✨"),
+    version: String(payload?.version ?? existing?.version ?? "0.0.0"),
+    author: String(payload?.author ?? existing?.author ?? "OpenClaw"),
+    configuredKeys: (payload?.configuredKeys as string[]) ?? existing?.configuredKeys,
   };
 }
 
@@ -353,13 +372,15 @@ export function mapRunStatus(status?: string): TaskStatus {
 }
 
 export function mapMission(payload: JsonRecord, existing?: Task): Task {
-  const id =
+  const id = String(
     payload?.runId ??
     payload?.id ??
     payload?.sessionKey ??
     existing?.id ??
-    `mission-${Math.random()}`;
-  const status = mapRunStatus(payload?.status ?? existing?.status);
+    `mission-${Math.random()}`
+  );
+  const statusValue = payload?.status ?? existing?.status;
+  const status = mapRunStatus(typeof statusValue === 'string' ? statusValue : undefined);
   const createdAt = ensureDate(
     payload?.createdAt ?? payload?.startedAt ?? existing?.createdAt,
   );
@@ -370,34 +391,56 @@ export function mapMission(payload: JsonRecord, existing?: Task): Task {
       existing?.updatedAt,
   );
 
+  const priority = validatePriority(payload?.priority) ?? existing?.priority ?? "medium";
+  const assignmentType = validateAssignmentType(payload?.assignmentType) ?? existing?.assignmentType;
+
   return {
     id,
-    title:
+    title: String(
       payload?.title ??
       payload?.name ??
       payload?.input ??
       payload?.prompt ??
       existing?.title ??
-      "New Mission",
-    description:
-      payload?.description ?? payload?.summary ?? existing?.description ?? "",
+      "New Mission"
+    ),
+    description: String(
+      payload?.description ?? payload?.summary ?? existing?.description ?? ""
+    ),
     status,
-    priority: payload?.priority ?? existing?.priority ?? "medium",
-    assignedAgentId:
-      payload?.agentId ?? payload?.agent ?? existing?.assignedAgentId,
-    assignedByAgentId: payload?.assignedBy ?? existing?.assignedByAgentId,
-    assignmentType: payload?.assignmentType ?? existing?.assignmentType,
-    reviewerAgentIds: payload?.reviewers ?? existing?.reviewerAgentIds,
-    comments: payload?.comments ?? existing?.comments,
-    tags: payload?.tags ?? existing?.tags ?? [],
+    priority,
+    assignedAgentId: payload?.agentId != null || payload?.agent != null
+      ? String(payload?.agentId ?? payload?.agent)
+      : existing?.assignedAgentId,
+    assignedByAgentId: payload?.assignedBy != null
+      ? String(payload.assignedBy)
+      : existing?.assignedByAgentId,
+    assignmentType,
+    reviewerAgentIds: (payload?.reviewers as string[]) ?? existing?.reviewerAgentIds,
+    comments: (payload?.comments as Task["comments"]) ?? existing?.comments,
+    tags: (payload?.tags as string[]) ?? existing?.tags ?? [],
     createdAt,
     updatedAt,
     dueDate: payload?.dueDate
       ? ensureDate(payload?.dueDate)
       : existing?.dueDate,
-    sessionId: payload?.sessionId ?? existing?.sessionId,
-    order: existing?.order ?? 0,
+    sessionId: payload?.sessionId != null ? String(payload.sessionId) : existing?.sessionId,
+    order: Number(existing?.order ?? 0),
   };
+}
+
+function validatePriority(value: unknown): Task["priority"] | undefined {
+  if (value === "low" || value === "medium" || value === "high" || value === "urgent") {
+    return value;
+  }
+  return undefined;
+}
+
+function validateAssignmentType(value: unknown): Task["assignmentType"] | undefined {
+  if (value === "assigned" || value === "claimed" || value === "created") {
+    return value;
+  }
+  return undefined;
 }
 
 export function mapActivityFromEvent(
@@ -422,7 +465,7 @@ export function mapActivityFromEvent(
           ? `Message from ${sender} in ${sessionKey}`
           : `Message from ${sender}`,
         timestamp,
-        agentId: payload?.agentId,
+        agentId: payload?.agentId != null ? String(payload.agentId) : undefined,
       };
     }
     case "agent": {
@@ -435,7 +478,9 @@ export function mapActivityFromEvent(
           ? `Agent ${agentName} is now ${status}`
           : `Agent run status: ${status}`,
         timestamp,
-        agentId: payload?.agentId ?? payload?.id,
+        agentId: (payload?.agentId ?? payload?.id) != null
+          ? String(payload?.agentId ?? payload?.id)
+          : undefined,
       };
     }
     case "exec.approval.requested": {
@@ -445,12 +490,13 @@ export function mapActivityFromEvent(
         id,
         type: "decision_made",
         title: "Approval requested",
-        description:
+        description: String(
           tool && agent
             ? `Approval needed: ${tool} by ${agent}`
-            : (payload?.request ?? "Execution approval requested"),
+            : (payload?.request ?? "Execution approval requested")
+        ),
         timestamp,
-        agentId: payload?.agentId,
+        agentId: payload?.agentId != null ? String(payload.agentId) : undefined,
       };
     }
     case "presence": {
@@ -484,11 +530,11 @@ export function mapActivityFromEvent(
         id,
         type: "session_started",
         title: "Session started",
-        description: agentName
+        description: String(agentName
           ? `Session started for ${agentName}`
-          : (key ?? "New session"),
+          : (key ?? "New session")),
         timestamp,
-        agentId: payload?.agentId,
+        agentId: payload?.agentId != null ? String(payload.agentId) : undefined,
       };
     }
     case "session.end": {
@@ -497,11 +543,11 @@ export function mapActivityFromEvent(
         id,
         type: "session_ended",
         title: "Session ended",
-        description: agentName
+        description: String(agentName
           ? `Session ended for ${agentName}`
-          : (key ?? "Session closed"),
+          : (key ?? "Session closed")),
         timestamp,
-        agentId: payload?.agentId,
+        agentId: payload?.agentId != null ? String(payload.agentId) : undefined,
       };
     }
     case "skill.updated": {
@@ -550,8 +596,8 @@ function extractToolCallsFromContent(
 ): ToolCall[] | undefined {
   if (explicit && Array.isArray(explicit)) {
     return explicit.map((tc: JsonRecord) => ({
-      id: tc.id ?? `tool-${Date.now()}`,
-      name: tc.name ?? "unknown",
+      id: String(tc.id ?? `tool-${Date.now()}`),
+      name: String(tc.name ?? "unknown"),
       arguments:
         (tc.arguments as Record<string, unknown>) ??
         (tc.input as Record<string, unknown>) ??
@@ -572,8 +618,8 @@ function extractToolCallsFromContent(
   );
   if (toolBlocks.length === 0) return undefined;
   return toolBlocks.map((block: JsonRecord) => ({
-    id: block.id ?? `tool-${Date.now()}`,
-    name: block.name ?? "unknown",
+    id: String(block.id ?? `tool-${Date.now()}`),
+    name: String(block.name ?? "unknown"),
     arguments:
       (block.arguments as Record<string, unknown>) ??
       (block.input as Record<string, unknown>) ??
@@ -584,17 +630,18 @@ function extractToolCallsFromContent(
 
 export function mapChatMessage(payload: JsonRecord): TranscriptMessage {
   const rawRole = payload?.role ?? payload?.author ?? "assistant";
-  const role = ["user", "assistant", "system", "tool"].includes(rawRole)
-    ? rawRole
-    : "assistant";
+  const role: TranscriptMessage["role"] = 
+    rawRole === "user" || rawRole === "assistant" || rawRole === "system" || rawRole === "tool"
+      ? rawRole
+      : "assistant";
   const rawContent = payload?.content ?? payload?.text ?? "";
   return {
-    id: payload?.id ?? `msg-${Date.now()}`,
+    id: String(payload?.id ?? `msg-${Date.now()}`),
     role,
     content: normalizeContent(rawContent),
     timestamp: ensureDate(payload?.timestamp ?? payload?.createdAt),
-    tokens: payload?.tokens,
-    toolCalls: extractToolCallsFromContent(rawContent, payload?.toolCalls),
+    tokens: typeof payload?.tokens === 'number' ? payload.tokens : undefined,
+    toolCalls: extractToolCallsFromContent(rawContent, payload?.toolCalls as JsonRecord[] | undefined),
   };
 }
 
@@ -607,15 +654,16 @@ export function mapSystemStatus(
       ? payload.uptimeMs
       : typeof payload?.uptimeSeconds === "number"
         ? payload.uptimeSeconds * 1000
-        : (payload?.uptime ?? fallback?.uptime ?? 0);
+        : Number(payload?.uptime ?? fallback?.uptime ?? 0);
   return {
-    gatewayConnected:
-      payload?.gatewayConnected ?? fallback?.gatewayConnected ?? true,
-    gatewayUrl: payload?.gatewayUrl ?? fallback?.gatewayUrl ?? "",
-    activeAgents: payload?.activeAgents ?? fallback?.activeAgents ?? 0,
-    tasksInQueue: payload?.tasksInQueue ?? fallback?.tasksInQueue ?? 0,
-    totalSessions: payload?.totalSessions ?? fallback?.totalSessions ?? 0,
-    uptime: uptimeMs,
+    gatewayConnected: Boolean(
+      payload?.gatewayConnected ?? fallback?.gatewayConnected ?? true
+    ),
+    gatewayUrl: String(payload?.gatewayUrl ?? fallback?.gatewayUrl ?? ""),
+    activeAgents: Number(payload?.activeAgents ?? fallback?.activeAgents ?? 0),
+    tasksInQueue: Number(payload?.tasksInQueue ?? fallback?.tasksInQueue ?? 0),
+    totalSessions: Number(payload?.totalSessions ?? fallback?.totalSessions ?? 0),
+    uptime: Number(uptimeMs),
     lastHealthCheck: ensureDate(
       payload?.lastHealthCheck ??
         payload?.timestamp ??
@@ -626,24 +674,30 @@ export function mapSystemStatus(
 
 export function mapNode(payload: JsonRecord): NodeInfo {
   return {
-    id: payload?.id ?? payload?.nodeId ?? `node-${Math.random()}`,
-    name: payload?.name ?? payload?.displayName,
-    status: payload?.status ?? payload?.state,
-    paired: payload?.paired ?? payload?.isPaired,
-    caps: payload?.caps ?? payload?.capabilities,
+    id: String(payload?.id ?? payload?.nodeId ?? `node-${Math.random()}`),
+    name: payload?.name != null ? String(payload.name) : (payload?.displayName != null ? String(payload.displayName) : undefined),
+    status: payload?.status != null ? String(payload.status) : (payload?.state != null ? String(payload.state) : undefined),
+    paired: payload?.paired != null ? Boolean(payload.paired) : (payload?.isPaired != null ? Boolean(payload.isPaired) : undefined),
+    caps: (payload?.caps ?? payload?.capabilities) as string[] | undefined,
     lastSeen: payload?.lastSeen ? ensureDate(payload?.lastSeen) : undefined,
   };
 }
 
 export function mapApproval(payload: JsonRecord): ExecApproval {
+  const sourceValue = payload?.source;
+  const source: ExecApproval["source"] = 
+    sourceValue === "list" || sourceValue === "event" || sourceValue === "unsupported"
+      ? sourceValue
+      : undefined;
+  
   return {
-    id: payload?.id ?? payload?.approvalId ?? `approval-${Math.random()}`,
-    status: payload?.status ?? payload?.state,
+    id: String(payload?.id ?? payload?.approvalId ?? `approval-${Math.random()}`),
+    status: payload?.status != null ? String(payload.status) : (payload?.state != null ? String(payload.state) : undefined),
     requestedAt: payload?.requestedAt
       ? ensureDate(payload?.requestedAt)
       : undefined,
-    request: payload?.request ?? payload?.summary,
+    request: payload?.request != null ? String(payload.request) : (payload?.summary != null ? String(payload.summary) : undefined),
     details: payload,
-    source: payload?.source,
+    source,
   };
 }
