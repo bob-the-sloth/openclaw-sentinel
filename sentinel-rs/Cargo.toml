@@ -1,0 +1,50 @@
+[package]
+name = "openclaw-sentinel"
+version = "0.1.0"
+edition = "2021"
+description = "Blazing-fast TUI mission control for OpenClaw multi-agent AI system"
+license = "MIT"
+rust-version = "1.85"
+
+[[bin]]
+name = "sentinel"
+path = "src/main.rs"
+
+[dependencies]
+# Async runtime
+tokio = { version = "1", features = ["full"] }
+
+# WebSocket
+tokio-tungstenite = { version = "0.26", features = ["native-tls"] }
+futures-util = "0.3"
+
+# Crypto
+ed25519-dalek = { version = "2", features = ["rand_core"] }
+sha2 = "0.10"
+rand = "0.8"
+base64 = "0.22"
+
+# Serialization
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# TUI
+ratatui = "0.29"
+crossterm = "0.28"
+
+# Utilities
+uuid = { version = "1", features = ["v4"] }
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4", features = ["derive"] }
+arc-swap = "1"
+dirs = "6"
+url = "2"
+unicode-width = "0.2"
+anyhow = "1.0.101"
+
+[profile.release]
+opt-level = "z"     # Optimize for size
+lto = true          # Link-time optimization
+codegen-units = 1   # Single codegen unit for max optimization
+panic = "abort"     # Smaller binary
+strip = true        # Strip debug symbols
