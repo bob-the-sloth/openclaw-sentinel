@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sentinel Zero — OpenClaw Monitor</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/htmx.min.js"></script>
+  <script src="/static/ws.js"></script>
+</head>
+<body hx-ext="ws" ws-connect="/ws">
+  <div class="app">
+    <div id="header" hx-swap-oob="true">
+      {{template "header.html" .}}
+    </div>
+    <div class="layout">
+      <nav id="sidebar" hx-swap-oob="true">
+        {{template "sidebar.html" .}}
+      </nav>
+      <main id="content">
+        {{if eq .ActiveTab "overview"}}{{template "overview.html" .}}
+        {{else if eq .ActiveTab "agents"}}{{template "agents.html" .}}
+        {{else if eq .ActiveTab "missions"}}{{template "missions.html" .}}
+        {{else if eq .ActiveTab "sessions"}}{{template "sessions.html" .}}
+        {{else if eq .ActiveTab "skills"}}{{template "skills.html" .}}
+        {{else if eq .ActiveTab "chat"}}{{template "chat.html" .}}
+        {{else if eq .ActiveTab "approvals"}}{{template "approvals.html" .}}
+        {{else if eq .ActiveTab "nodes"}}{{template "nodes.html" .}}
+        {{else if eq .ActiveTab "logs"}}{{template "logs.html" .}}
+        {{else}}{{template "overview.html" .}}
+        {{end}}
+      </main>
+    </div>
+  </div>
+</body>
+</html>

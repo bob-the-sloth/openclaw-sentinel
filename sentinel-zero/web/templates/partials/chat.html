@@ -1,0 +1,30 @@
+{{define "chat.html"}}
+<div id="content" class="tab-content" hx-swap-oob="true">
+  <h2>Chat</h2>
+  {{if not .State.Sessions}}
+  <div class="empty">No sessions available for chat</div>
+  {{else}}
+  <div class="chat-container">
+    <div class="chat-messages" id="chat-messages">
+      {{$sessions := .State.Sessions}}
+      {{$chat := .State.Chat}}
+      {{with index $sessions 0}}
+        {{$key := .SessionKey}}
+        <div class="chat-session-label dim">Session: {{$key}}</div>
+        {{range index $chat $key}}
+        <div class="chat-msg chat-{{.Role}}">
+          <span class="chat-time dim">{{.Timestamp.Format "15:04"}}</span>
+          <span class="chat-role">{{.Role}}</span>
+          <span class="chat-content">{{.Content}}</span>
+        </div>
+        {{end}}
+      {{end}}
+    </div>
+    <form class="chat-input" ws-send>
+      <input type="text" name="message" placeholder="Type a message..." autocomplete="off">
+      <button type="submit" class="btn">Send</button>
+    </form>
+  </div>
+  {{end}}
+</div>
+{{end}}

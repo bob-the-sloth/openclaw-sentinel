@@ -1,0 +1,18 @@
+{{define "header.html"}}
+<header class="header" id="header" hx-swap-oob="true">
+  <div class="header-left">
+    <span class="logo">⚡ Sentinel Zero</span>
+    <span class="conn-badge {{statusClass (printf "%s" .State.Connection)}}">
+      ● {{.State.Connection}}
+    </span>
+  </div>
+  <div class="header-right">
+    <span class="stat">{{len .State.Agents}} agents</span>
+    <span class="stat">{{len .State.Sessions}} sessions</span>
+    {{if .State.Approvals}}
+    <span class="stat stat-warn">⚠ {{len .State.Approvals}} approvals</span>
+    {{end}}
+    <button class="btn btn-sm" hx-post="/api/refresh" hx-swap="none">↻ Refresh</button>
+  </div>
+</header>
+{{end}}

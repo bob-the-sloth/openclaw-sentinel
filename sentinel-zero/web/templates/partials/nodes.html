@@ -1,0 +1,33 @@
+{{define "nodes.html"}}
+<div id="content" class="tab-content" hx-swap-oob="true">
+  <h2>Nodes <span class="count">({{len .State.Nodes}})</span></h2>
+  {{if not .State.Nodes}}
+  <div class="empty">No nodes connected</div>
+  {{else}}
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th>ID</th>
+        <th>Name</th>
+        <th>Status</th>
+        <th>Paired</th>
+        <th>Capabilities</th>
+        <th>Last Seen</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{range .State.Nodes}}
+      <tr>
+        <td class="mono">{{truncate .ID 16}}</td>
+        <td>{{.Name}}</td>
+        <td>{{if .Status}}<span class="{{statusClass .Status}}">{{.Status}}</span>{{end}}</td>
+        <td>{{if .Paired}}{{if deref .Paired}}✓{{else}}✗{{end}}{{else}}-{{end}}</td>
+        <td class="dim">{{range .Caps}}{{.}} {{end}}</td>
+        <td class="dim">{{if not .LastSeen.IsZero}}{{.LastSeen.Format "15:04:05"}}{{end}}</td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+  {{end}}
+</div>
+{{end}}

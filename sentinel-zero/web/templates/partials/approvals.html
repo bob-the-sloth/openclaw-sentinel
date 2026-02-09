@@ -1,0 +1,33 @@
+{{define "approvals.html"}}
+<div id="content" class="tab-content" hx-swap-oob="true">
+  <h2>Approvals {{if .State.Approvals}}<span class="count count-warn">({{len .State.Approvals}} pending)</span>{{end}}</h2>
+  {{if not .State.Approvals}}
+  <div class="empty">No pending approvals</div>
+  {{else}}
+  <div class="approval-list">
+    {{range .State.Approvals}}
+    <div class="approval-card">
+      <div class="approval-header">
+        <span class="approval-id mono dim">{{truncate .ID 16}}</span>
+        {{if .Status}}<span class="{{statusClass .Status}}">{{.Status}}</span>{{end}}
+        {{if not .RequestedAt.IsZero}}<span class="dim">{{.RequestedAt.Format "15:04:05"}}</span>{{end}}
+      </div>
+      {{if .Request}}<div class="approval-request">{{.Request}}</div>{{end}}
+      <div class="approval-actions">
+        <form hx-post="/api/approvals/resolve" hx-target="#content" hx-swap="outerHTML" style="display:inline">
+          <input type="hidden" name="id" value="{{.ID}}">
+          <input type="hidden" name="action" value="approve">
+          <button type="submit" class="btn btn-success">Approve</button>
+        </form>
+        <form hx-post="/api/approvals/resolve" hx-target="#content" hx-swap="outerHTML" style="display:inline">
+          <input type="hidden" name="id" value="{{.ID}}">
+          <input type="hidden" name="action" value="deny">
+          <button type="submit" class="btn btn-danger">Deny</button>
+        </form>
+      </div>
+    </div>
+    {{end}}
+  </div>
+  {{end}}
+</div>
+{{end}}

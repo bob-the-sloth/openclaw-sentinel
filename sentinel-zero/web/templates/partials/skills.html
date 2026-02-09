@@ -1,0 +1,28 @@
+{{define "skills.html"}}
+<div id="content" class="tab-content" hx-swap-oob="true">
+  <h2>Skills <span class="count">({{len .State.Skills}})</span></h2>
+  {{if not .State.Skills}}
+  <div class="empty">No skills registered</div>
+  {{else}}
+  <div class="skill-list">
+    {{range .State.Skills}}
+    <div class="skill-row">
+      <form hx-post="/api/skills/toggle" hx-target="#content" hx-swap="outerHTML">
+        <input type="hidden" name="skillKey" value="{{.SkillKey}}">
+        <input type="hidden" name="enabled" value="{{.Enabled}}">
+        <button type="submit" class="toggle-btn {{if .Enabled}}enabled{{else}}disabled{{end}}">
+          {{enabledIcon .Enabled}}
+        </button>
+      </form>
+      <div class="skill-info">
+        <div class="skill-name">{{.Icon}} {{.Name}}</div>
+        <div class="skill-desc dim">{{truncate .Description 80}}</div>
+      </div>
+      <span class="tag">{{.Category}}</span>
+      <span class="dim">v{{.Version}}</span>
+    </div>
+    {{end}}
+  </div>
+  {{end}}
+</div>
+{{end}}

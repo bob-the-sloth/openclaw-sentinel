@@ -1,0 +1,33 @@
+{{define "sessions.html"}}
+<div id="content" class="tab-content" hx-swap-oob="true">
+  <h2>Sessions <span class="count">({{len .State.Sessions}})</span></h2>
+  {{if not .State.Sessions}}
+  <div class="empty">No sessions</div>
+  {{else}}
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th>Session Key</th>
+        <th>Agent</th>
+        <th>Status</th>
+        <th>Origin</th>
+        <th>Tokens</th>
+        <th>Updated</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{range .State.Sessions}}
+      <tr>
+        <td class="mono">{{truncate .SessionKey 24}}</td>
+        <td>{{.AgentID}}</td>
+        <td><span class="{{statusClass (printf "%s" .Status)}}">{{.Status}}</span></td>
+        <td class="dim">{{.Origin}}</td>
+        <td>{{.TokensUsed}}</td>
+        <td class="dim">{{.UpdatedAt.Format "15:04:05"}}</td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+  {{end}}
+</div>
+{{end}}

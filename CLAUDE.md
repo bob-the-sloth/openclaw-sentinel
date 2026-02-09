@@ -49,6 +49,8 @@ WebSocket (Gateway)  →  OpenClawClient  →  mapping.ts  →  OpenClawStore  �
 | `store.ts`             | Global state via `useSyncExternalStore` — not Redux/Zustand. Use `useOpenClawStore(selector)` |
 | `mapping.ts`           | Transforms gateway payloads into UI types (`Agent`, `Task`, `Skill`, etc.)                    |
 | `device.ts`            | Device identity (Ed25519 keypair) — persisted in localStorage                                 |
+| `capabilities.ts`      | Gateway method/event discovery + fallback aliases (e.g., `skills.status` → `skills.list`)     |
+| `rpcAdapter.ts`        | RPC error classification (`RpcErrorKind`) and user-friendly error hints                       |
 | `OpenClawProvider.tsx` | React context providing `useOpenClawActions()` for RPC calls                                  |
 
 ### State Management
@@ -58,6 +60,14 @@ Custom external store pattern — **not** Redux, Zustand, or any library:
 - `OpenClawStore` class with `setState()` and listener pattern
 - Components subscribe via `useOpenClawStore(selector)` with shallow equality
 - Actions dispatched through `useOpenClawActions()` from `OpenClawProvider`
+
+### Provider Hierarchy
+
+```
+QueryClientProvider → ThemeProvider → MotionConfig → GatewaySettingsProvider → OpenClawProvider → UI
+```
+
+`GatewaySettingsProvider` manages connection settings (persisted in localStorage). `OpenClawProvider` creates the `OpenClawClient` and wires events to the store. Both expose hooks: `useGatewaySettings()` and `useOpenClawActions()`.
 
 ### Gateway Connection
 
@@ -71,6 +81,16 @@ Custom external store pattern — **not** Redux, Zustand, or any library:
 - **Scopes**: Device must be approved with `operator.read`, `operator.write`, `operator.approvals`
 - **Reconnection**: Exponential backoff (1s → 30s cap, 5 max attempts)
 
+### Capability Negotiation
+
+On connect, the gateway's `hello` response advertises supported methods/events. `capabilities.ts` derives a `GatewayCapabilities` object from this. If a method isn't advertised, fallback aliases are tried:
+
+- `skills.status` → `skills.list`
+- `skills.update` → `skills.toggle`
+- `exec.approvals.list` → `exec.approvals.get`
+
+If the gateway advertises no methods at all, all methods are treated as "unknown" (allowed). RPC errors are classified by `rpcAdapter.ts` into kinds (`method_not_found`, `missing_scope`, `auth`, etc.) with user-friendly hints.
+
 ### Agent Discovery
 
 Sentinel uses `agents.list` (not `system-presence`) to populate the agent sidebar. `agents.list` returns **configured AI agents** from gateway config, while `system-presence` returns connected WebSocket clients (operators, nodes). Presence events only update agents already known from `agents.list`.
@@ -81,9 +101,10 @@ App starts with mock data (`src/data/mockData.ts`). On first successful gateway 
 
 ### Routing
 
-React Router DOM with three routes:
+React Router DOM with four routes:
 
 - `/` — Dashboard (main view with tab navigation via `?tab=` query param)
+- `/dashboard` — Also renders Dashboard (alias for `/`)
 - `/agent/:agentId` — Agent detail page
 - `*` — 404
 
@@ -110,18 +131,6 @@ CSS layout variables in `src/index.css`:
 - **Styling**: Tailwind CSS with custom status/role colors, CSS variables, and animations
 - **Animation**: Framer Motion (`AnimatePresence`, spring transitions, `useReducedMotion`)
 - **Theming**: next-themes (dark/light)
-
-### Key UI Components
-
-| Component         | File                            | Notes                                    |
-| ----------------- | ------------------------------- | ---------------------------------------- |
-| `MetricsHeader`   | `dashboard/MetricsHeader.tsx`   | Clickable metric pills, connection pulse |
-| `ConnectionPulse` | `dashboard/ConnectionPulse.tsx` | Concentric ring animation for status     |
-| `AgentSidebar`    | `dashboard/AgentSidebar.tsx`    | Grouped by status, collapsible on laptop |
-| `ActivityFeed`    | `dashboard/ActivityFeed.tsx`    | Collapsible right panel, VirtualList >60 |
-| `AnimatedCounter` | `motion/AnimatedCounter.tsx`    | Spring-animated numbers, `tabular-nums`  |
-| `EmptyState`      | `shared/EmptyState.tsx`         | Reusable empty state with icon/CTA       |
-| `PanelSkeleton`   | `shared/PanelSkeleton.tsx`      | Shimmer loading skeletons                |
 
 ### UI Patterns
 
@@ -170,3 +179,29 @@ Relaxed strictness: `strictNullChecks: false`, `noImplicitAny: false`. Don't add
 ## Import Alias
 
 `@/` maps to `./src/` — use `@/openclaw/store` not `../../openclaw/store`.
+
+## Rust TUI (`sentinel-rs/`)
+
+A parallel TUI implementation using Ratatui + Crossterm. Same Protocol v3 + Ed25519 auth, same data model, rendered as a terminal dashboard.
+
+```bash
+cd sentinel-rs && cargo build --release   # Build optimized binary
+cd sentinel-rs && cargo run               # Run in dev mode
+cd sentinel-rs && cargo run -- --url ws://127.0.0.1:18789 --token <TOKEN>
+```
+
+Architecture mirrors the web app: `protocol.rs` → `client.rs` → `mapping.rs` → `state.rs` → `tui/` tabs. Tab modules in `tui/tabs/` correspond to web dashboard tabs (overview, agents, missions, sessions, skills, chat, approvals, nodes, logs).
+
+## Go Binary (`sentinel-zero/`)
+
+Single-binary replacement for both the TypeScript web app and Rust TUI. ~3,450 lines of Go, 3 direct dependencies, serves TUI + Web + JSON stream simultaneously from one gateway connection via a fan-out Hub.
+
+```bash
+cd sentinel-zero && go build -o sentinel-zero .
+cd sentinel-zero && ./sentinel-zero --demo              # TUI with mock data
+cd sentinel-zero && ./sentinel-zero --demo --web         # Web at :8080
+cd sentinel-zero && ./sentinel-zero --demo --json | jq . # JSON stream
+cd sentinel-zero && go test ./... -race                  # 55 tests
+```
+
+Architecture: `protocol/` → `client/` → `state/` (Hub fan-out) → `tui/` | `web/` | `stream/`. Web uses HTMX server-rendered fragments (zero JS framework). See `sentinel-zero/README.md` for full details.

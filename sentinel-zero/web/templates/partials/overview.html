@@ -1,0 +1,46 @@
+{{define "overview.html"}}
+<div id="content" class="tab-content" hx-swap-oob="true">
+  <h2>System Overview</h2>
+  <div class="card-grid">
+    <div class="card">
+      <div class="card-label">Gateway</div>
+      <div class="card-value">
+        <span class="{{statusClass (printf "%s" .State.Connection)}}">● {{.State.Connection}}</span>
+      </div>
+      <div class="card-sub">{{.State.System.GatewayURL}}</div>
+    </div>
+    <div class="card">
+      <div class="card-label">Uptime</div>
+      <div class="card-value">{{formatUptime .State.System.UptimeMs}}</div>
+    </div>
+    <div class="card">
+      <div class="card-label">Agents</div>
+      <div class="card-value">{{len .State.Agents}}</div>
+      <div class="card-sub">{{.State.System.ActiveAgents}} active</div>
+    </div>
+    <div class="card">
+      <div class="card-label">Sessions</div>
+      <div class="card-value">{{len .State.Sessions}}</div>
+    </div>
+    <div class="card">
+      <div class="card-label">Skills</div>
+      <div class="card-value">{{len .State.Skills}}</div>
+    </div>
+    <div class="card">
+      <div class="card-label">Nodes</div>
+      <div class="card-value">{{len .State.Nodes}}</div>
+    </div>
+  </div>
+  {{if .State.Approvals}}
+  <div class="alert alert-warn">
+    ⚠ {{len .State.Approvals}} pending approval(s) — <a href="?tab=approvals" hx-get="/tab/approvals" hx-target="#content">Review</a>
+  </div>
+  {{end}}
+  {{if .State.Scopes}}
+  <div class="meta">
+    <span class="meta-label">Scopes:</span>
+    {{range .State.Scopes}}<span class="tag">{{.}}</span>{{end}}
+  </div>
+  {{end}}
+</div>
+{{end}}

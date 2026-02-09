@@ -1,0 +1,18 @@
+{{define "sidebar.html"}}
+<nav class="sidebar" id="sidebar" hx-swap-oob="true">
+  <ul class="nav-list">
+    <li><a href="?tab=overview" hx-get="/tab/overview" hx-target="#content" class="nav-link {{if eq .ActiveTab "overview"}}active{{end}}">📊 Overview</a></li>
+    <li><a href="?tab=agents" hx-get="/tab/agents" hx-target="#content" class="nav-link {{if eq .ActiveTab "agents"}}active{{end}}">🤖 Agents <span class="badge">{{len .State.Agents}}</span></a></li>
+    <li><a href="?tab=missions" hx-get="/tab/missions" hx-target="#content" class="nav-link {{if eq .ActiveTab "missions"}}active{{end}}">🎯 Missions <span class="badge">{{len .State.Missions}}</span></a></li>
+    <li><a href="?tab=sessions" hx-get="/tab/sessions" hx-target="#content" class="nav-link {{if eq .ActiveTab "sessions"}}active{{end}}">📋 Sessions <span class="badge">{{len .State.Sessions}}</span></a></li>
+    <li><a href="?tab=skills" hx-get="/tab/skills" hx-target="#content" class="nav-link {{if eq .ActiveTab "skills"}}active{{end}}">🔧 Skills <span class="badge">{{len .State.Skills}}</span></a></li>
+    <li><a href="?tab=chat" hx-get="/tab/chat" hx-target="#content" class="nav-link {{if eq .ActiveTab "chat"}}active{{end}}">💬 Chat</a></li>
+    <li><a href="?tab=approvals" hx-get="/tab/approvals" hx-target="#content" class="nav-link {{if eq .ActiveTab "approvals"}}active{{end}}">✅ Approvals {{if .State.Approvals}}<span class="badge badge-warn">{{len .State.Approvals}}</span>{{end}}</a></li>
+    <li><a href="?tab=nodes" hx-get="/tab/nodes" hx-target="#content" class="nav-link {{if eq .ActiveTab "nodes"}}active{{end}}">🖥 Nodes <span class="badge">{{len .State.Nodes}}</span></a></li>
+    <li><a href="?tab=logs" hx-get="/tab/logs" hx-target="#content" class="nav-link {{if eq .ActiveTab "logs"}}active{{end}}">📜 Logs</a></li>
+  </ul>
+  {{if .State.LastError}}
+  <div class="sidebar-error">⚠ {{truncate .State.LastError 40}}</div>
+  {{end}}
+</nav>
+{{end}}

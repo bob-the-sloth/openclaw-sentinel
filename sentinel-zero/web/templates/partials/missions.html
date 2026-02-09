@@ -1,0 +1,25 @@
+{{define "missions.html"}}
+<div id="content" class="tab-content" hx-swap-oob="true">
+  <h2>Missions <span class="count">({{len .State.Missions}})</span></h2>
+  {{if not .State.Missions}}
+  <div class="empty">No missions</div>
+  {{else}}
+  <div class="mission-list">
+    {{range .State.Missions}}
+    <div class="mission-card">
+      <div class="mission-header">
+        <span class="mission-status status-{{.Status}}">{{.Status}}</span>
+        <span class="mission-priority priority-{{.Priority}}">{{.Priority}}</span>
+      </div>
+      <div class="mission-title">{{.Title}}</div>
+      {{if .Description}}<div class="mission-desc dim">{{truncate .Description 120}}</div>{{end}}
+      <div class="mission-meta">
+        {{if .AssignedAgentID}}<span>→ {{.AssignedAgentID}}</span>{{end}}
+        <span class="dim">{{.UpdatedAt.Format "Jan 2 15:04"}}</span>
+      </div>
+    </div>
+    {{end}}
+  </div>
+  {{end}}
+</div>
+{{end}}

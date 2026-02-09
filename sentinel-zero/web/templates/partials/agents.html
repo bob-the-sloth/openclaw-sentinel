@@ -1,0 +1,33 @@
+{{define "agents.html"}}
+<div id="content" class="tab-content" hx-swap-oob="true">
+  <h2>Agents <span class="count">({{len .State.Agents}})</span></h2>
+  {{if not .State.Agents}}
+  <div class="empty">No agents connected</div>
+  {{else}}
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th>Agent</th>
+        <th>Role</th>
+        <th>Status</th>
+        <th>Sessions</th>
+        <th>Tokens</th>
+        <th>Last Active</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{range .State.Agents}}
+      <tr>
+        <td class="agent-name">{{.Emoji}} {{.Name}}</td>
+        <td><span class="role-badge {{roleClass (printf "%s" .Role)}}">{{.Role}}</span></td>
+        <td><span class="{{statusClass (printf "%s" .Status)}}">{{.Status}}</span></td>
+        <td>{{.ActiveSessions}}</td>
+        <td>{{.TotalTokens}}</td>
+        <td class="dim">{{.LastActive.Format "15:04:05"}}</td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+  {{end}}
+</div>
+{{end}}

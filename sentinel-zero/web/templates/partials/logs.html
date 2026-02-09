@@ -1,0 +1,19 @@
+{{define "logs.html"}}
+<div id="content" class="tab-content" hx-swap-oob="true">
+  <h2>Logs <span class="count">({{len .State.Logs}} entries)</span></h2>
+  {{if not .State.Logs}}
+  <div class="empty">No log entries</div>
+  {{else}}
+  <div class="log-list">
+    {{range .State.Logs}}
+    <div class="log-entry log-{{.Level}}">
+      <span class="log-time dim">{{.Timestamp.Format "15:04:05"}}</span>
+      <span class="log-level">{{.Level}}</span>
+      <span class="log-msg">{{.Message}}</span>
+      {{if .Source}}<span class="log-source dim">[{{.Source}}]</span>{{end}}
+    </div>
+    {{end}}
+  </div>
+  {{end}}
+</div>
+{{end}}
